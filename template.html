@@ -74,6 +74,24 @@ td.r,th.r{text-align:right}th{font-size:13px;color:var(--mute);font-weight:500}
 .plan b{display:block;font-size:15px}
 .p .hd{font-size:14px;margin:0;padding:0;list-style:none}.hd li{margin:0 0 6px}.hd a{color:var(--ink)}
 @media(max-width:900px){.newsgrid{grid-template-columns:1fr}}
+.bots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:28px;margin-top:16px}
+.bot{border-top:3px solid var(--ink);padding-top:12px}
+.bot.won,.bot.open-up{border-top-color:var(--up)}.bot.lost,.bot.open-dn{border-top-color:var(--red)}
+.ph{display:inline-block;font:700 15px/1 Inter,sans-serif;padding:6px 10px;margin:10px 0 6px;background:var(--panel)}
+.ph.won{background:var(--up);color:#fff}.ph.lost{background:var(--red);color:#fff}.ph.open,.ph.pending{background:var(--ink);color:var(--bg)}
+.lead{font-size:16px;margin:4px 0 10px}
+.lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 14px;margin:10px 0}
+.lv>div{border-bottom:1px solid var(--rule);padding-bottom:5px}.lv>div>span{display:block;font-size:12px;color:var(--mute)}.lv b{font-weight:600;font-size:15px}
+.ladder{position:relative;height:46px;margin:16px 4px 8px}
+.ladder .bar{position:absolute;top:20px;height:6px;left:0;right:0;background:var(--panel)}
+.ladder .seg{position:absolute;top:20px;height:6px}
+.ladder .mk{position:absolute;top:12px;width:2px;height:22px;background:var(--ink)}
+.ladder .mk i{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font:600 11px/1 Inter;font-style:normal;white-space:nowrap}
+.ladder .now{position:absolute;top:28px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--slate);border:2px solid var(--bg)}
+.ev{list-style:none;margin:8px 0;padding:0;font-size:14px}.ev li{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:8px;padding:4px 0;border-bottom:1px solid var(--rule)}
+.ev time{color:var(--mute);white-space:nowrap}
+.warn{font-size:13px;background:light-dark(#fdeceb,#3a1d1b);padding:8px 10px;margin:8px 0}
+details{font-size:13px;color:var(--mute);margin-top:8px}summary{cursor:pointer;min-height:24px}
 .groupt{margin-top:26px;font-size:15px;font-weight:600;border-bottom:3px solid var(--ink);padding-bottom:4px}
 footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
 code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
@@ -100,6 +118,12 @@ code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
   </div>
 </section>
 
+<section class="band" id="bots">
+  <h2>Bots</h2>
+  <p class="sub" style="margin-top:0" id="botsub">Loading the trade trackers…</p>
+  <div class="bots"><div class="bot" id="bot-MNQ"></div><div class="bot" id="bot-MGC"></div><div class="bot" id="bot-BTC"></div></div>
+</section>
+
 <section class="band" id="news">
   <h2>What can move markets today</h2>
   <p class="sub" style="margin-top:0">US data releases in the next 48 hours, and the biggest headlines of the last day ranked by how market-moving they look.</p>
@@ -115,11 +139,6 @@ code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
   <div class="pk" id="pk"></div>
 </section>
 
-<section class="band" id="setups">
-  <h2>Your setups today</h2>
-  <p class="sub" style="margin-top:0">Inputs for the two systems you run. Times are Sydney.</p>
-  <div class="grid2"><div class="card" id="orb"></div><div class="card" id="btc"></div></div>
-</section>
 
 <footer class="band" id="foot"></footer>
 
@@ -132,6 +151,9 @@ const fmt = (v, d) => v == null ? "—" : Number(v).toLocaleString("en-US", {min
 const sg = (v, d = 2, suf = "%") => v == null ? "—" : `<span class="num ${v >= 0 ? "up" : "dn"}">${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), d)}${suf}</span>`;
 const px = (a, v) => fmt(v, a.sym === "BTC-USD" ? 0 : 2);
 const pct = (a, b) => (a / b - 1) * 100;
+const safe = u => /^https?:\/\//.test(u || "") ? u : null;
+const ago = iso => { const m = (Date.now() - Date.parse(iso)) / 60000; return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+
 
 // ---------- headline ----------
 const core = D.core, by = Object.fromEntries(core.map(c => [c.sym, c]));
@@ -207,39 +229,96 @@ function draw() {
 function render() { document.querySelectorAll("#tabs button").forEach((b, i) => b.setAttribute("aria-selected", i === sel)); side(core[sel]); draw(); }
 const ro = new ResizeObserver(draw); ro.observe(svg);
 
-// ---------- personal setups ----------
-const o = D.orb, bt = D.btcTrend;
-if (o) $("orb").innerHTML = `<h3>MNQ 60-minute opening range breakout</h3>
-  <p class="mute" style="margin:4px 0 0">Next US cash session · range 1:30–2:30am Sydney · stop-entry 1 tick beyond · cancel 5am · flat 7:55am</p>
-  <div class="big num">${o.gapNow >= 0 ? "Leaning long" : "Leaning short"} <span class="pill">${sg(o.gapNow, 2, " pts")} vs last close</span></div>
-  <p style="margin:0">Bias is set by the 9:30 ET open versus the last cash close of <b class="num">${fmt(o.prevRthClose, 2)}</b>. Right now NQ trades at <b class="num">${fmt(o.last, 2)}</b>, so the gap is ${o.gapNow >= 0 ? "up" : "down"} so far; confirm at the open.</p>
-  <div class="kv">
-    <div><span>RTH range ATR 14</span><b class="num">${fmt(o.atr14Rth, 1)} pts</b></div>
-    <div><span>Stop (0.25 × ATR)</span><b class="num">${fmt(o.stopPts, 1)} pts · $${fmt(o.stopUsd1, 0)}/MNQ</b></div>
-    <div><span>Target (3R)</span><b class="num">${fmt(o.targetPts, 0)} pts</b></div>
-    <div><span>Skip-cap check ($450)</span><b>${o.stopUsd1 <= 450 ? "Trade: 1 MNQ fits" : "Skip: risk over cap"}</b></div>
-    <div><span>Last RTH high / low</span><b class="num">${fmt(o.prevRthHigh, 2)} / ${fmt(o.prevRthLow, 2)}</b></div>
-    <div><span>Overnight high / low</span><b class="num">${fmt(o.onHigh, 2)} / ${fmt(o.onLow, 2)}</b></div>
+// ---------- bots (bots.json, refreshed every minute) ----------
+const PH = {upcoming: "Waiting for the range", range: "Building the range", pending: "Order working", open: "In the trade",
+  won: "Target hit", lost: "Stopped out", flat: "Flattened at close", cancelled: "Cancelled: no fill", skipped: "No trade today"};
+const R = (v, d = 2) => v == null ? "—" : `<span class="num ${v >= 0 ? "up" : "dn"}">${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), d)}R</span>`;
+const usd = v => v == null ? "—" : `<span class="num ${v >= 0 ? "up" : "dn"}">${v >= 0 ? "+" : "−"}$${fmt(Math.abs(v), 0)}</span>`;
+function ladder(c) {
+  if (c.entry == null) return "";
+  const pts = [c.stop, c.entry, c.target, c.last].filter(v => v != null);
+  const lo = Math.min(...pts), hi = Math.max(...pts), X = v => ((v - lo) / (hi - lo || 1) * 100).toFixed(2);
+  const [a, b] = [X(c.stop), X(c.entry)], [e, t] = [X(c.entry), X(c.target)];
+  return `<div class="ladder" aria-label="Stop, entry, target and last price">
+    <div class="bar"></div><div class="seg" style="left:${Math.min(a, b)}%;width:${Math.abs(a - b)}%;background:var(--red);opacity:.5"></div>
+    <div class="seg" style="left:${Math.min(e, t)}%;width:${Math.abs(e - t)}%;background:var(--up);opacity:.5"></div>
+    <div class="mk" style="left:${a}%"><i>Stop</i></div><div class="mk" style="left:${b}%"><i>Entry</i></div><div class="mk" style="left:${t}%"><i>Target</i></div>
+    ${c.last != null ? `<div class="now" style="left:${X(c.last)}%" title="Last ${fmt(c.last)}"></div>` : ""}</div>`;
+}
+function orbCard(b) {
+  const c = b.current, p = b.previous, dir = c.bias, tm = c.times;
+  let lead = "";
+  if (c.phase === "upcoming") lead = `Range forms ${tm.rangeStart.syd}–${tm.rangeEnd.syd.replace(/^\w+ /, "")} Sydney. ` +
+    (dir ? `Bias is already set: <b>${esc(dir)}</b>.` : c.lean ? `Leaning <b>${esc(c.lean)}</b> so far. ${esc(c.leanWhy)}.` : "");
+  else if (c.phase === "range") lead = `Range so far ${fmt(c.range.lo, 2)}–${fmt(c.range.hi, 2)} (${fmt(c.range.size)} pts); it locks at ${tm.rangeEnd.syd}.`;
+  else if (c.phase === "pending") lead = `${dir === "Long" ? "Buy" : "Sell"} stop at <b class="num">${fmt(c.entry, 2)}</b> is working until ${tm.cancel.syd} Sydney. Last ${fmt(c.last, 2)}.`;
+  else if (c.phase === "open") lead = `${esc(dir)} from <b class="num">${fmt(c.entry, 2)}</b> since ${c.fill.syd}. Now ${fmt(c.last, 2)}: ${R(c.openR)} (${usd(c.openUsd)}). Flattens ${tm.flatten.syd}.`;
+  else if (["won", "lost", "flat"].includes(c.phase)) lead = `${esc(dir)} ${fmt(c.entry, 2)} → ${fmt(c.exit.price, 2)} (${esc(c.exit.reason.toLowerCase())}, ${c.exit.syd}): ${R(c.resultR)} ${usd(c.resultUsd)}.`;
+  else if (c.phase === "cancelled") lead = `The ${dir === "Long" ? "buy" : "sell"} stop at ${fmt(c.entry, 2)} never triggered before ${tm.cancel.syd}.`;
+  else if (c.phase === "skipped") lead = esc(c.reason);
+  const cls = c.phase === "open" ? (c.openR >= 0 ? "open-up" : "open-dn") : c.phase;
+  const pr = p ? (["won", "lost", "flat"].includes(p.phase) ? `${R(p.resultR)} ${usd(p.resultUsd)} (${esc(PH[p.phase].toLowerCase())})` : esc(PH[p.phase])) : "—";
+  return [cls, `<h3>${esc(b.name)}</h3><div class="mute" style="font-size:13px">${esc(b.code)} · session of ${esc(new Date(c.date + "T12:00").toLocaleDateString("en-AU", {weekday: "long", day: "numeric", month: "short"}))} (ET)</div>
+  <span class="ph ${esc(c.phase)}">${esc(PH[c.phase])}${c.phase === "open" ? " " + (c.openR >= 0 ? "+" : "−") + fmt(Math.abs(c.openR), 2) + "R" : ""}</span>
+  <p class="lead">${lead}</p>
+  ${b.key === "MGC" ? `<div class="warn"><b>Backtest warning.</b> This setup lost money on real GC data every year 2021–2025; only 2026 was positive. Paper-trade it, don't risk real money.</div>` : ""}
+  ${c.capNote && c.phase !== "skipped" ? `<div class="warn">${esc(c.capNote)}: the bot will skip this session.</div>` : ""}
+  ${ladder(c)}
+  <div class="lv">
+    <div><span>Bias</span><b>${esc(dir || "Not set")}</b></div>
+    <div><span>Entry</span><b class="num">${fmt(c.entry, 2)}</b></div>
+    <div><span>R : R</span><b class="num">1 : ${fmt(c.rr, 0)}</b></div>
+    <div><span>Stop</span><b class="num">${fmt(c.stop, 2)}</b></div>
+    <div><span>Target</span><b class="num">${fmt(c.target, 2)}</b></div>
+    <div><span>Contracts</span><b>1 ${esc(c.contract)}</b></div>
+    <div><span>Risk</span><b class="num">$${fmt(c.riskUsd, 0)}</b><span>${fmt(c.stopPts)} pts</span></div>
+    <div><span>Reward</span><b class="num">$${fmt(c.rewardUsd, 0)}</b><span>${fmt(c.targetPts)} pts</span></div>
+    <div><span>Range</span><b class="num">${c.range ? fmt(c.range.size) + " pts" : "—"}</b><span>ATR ${fmt(c.atr)}</span></div>
   </div>
-  <table><thead><tr><th>Session</th><th class="r">Range</th><th class="r">Open→close</th></tr></thead><tbody>
-  ${o.recent.slice().reverse().slice(0, 6).map(d => `<tr><td>${esc(d.d)}</td><td class="r num">${fmt(d.range, 0)}</td><td class="r">${sg(d.chg, 0, "")}</td></tr>`).join("")}</tbody></table>
-  <p class="mute" style="font-size:12px;margin:8px 0 0">From NQ=F 5-minute bars to ${esc(o.asOf)}. The tighter 0.2 × ATR stop variant would be ${fmt(o.stopPts02, 1)} pts (not applied).</p>`;
-if (bt) $("btc").innerHTML = `<h3>BTC 4-hour trend breakout</h3>
-  <p class="mute" style="margin:4px 0 0">Long only · close above the prior 20-candle high and above EMA 200</p>
-  <div class="big num">${bt.signal ? "Entry signal" : "No entry"} <span class="pill ${bt.signal ? "on" : "off"}">${bt.aboveEma ? "above" : "below"} EMA 200</span></div>
-  <p style="margin:0">Last closed 4h candle (${esc(bt.candle)}) closed at <b class="num">${fmt(bt.close, 0)}</b>. ${bt.signal ? "Both conditions are met." : `A close above <b class="num">${fmt(Math.max(bt.hi20, bt.ema200), 0)}</b> is needed, ${fmt(pct(Math.max(bt.hi20, bt.ema200), bt.close), 1)}% away.`}</p>
-  <div class="kv">
-    <div><span>20-candle high</span><b class="num">${fmt(bt.hi20, 0)}</b></div>
-    <div><span>EMA 200 (4h)</span><b class="num">${fmt(bt.ema200, 0)}</b></div>
-    <div><span>ATR 14 (4h)</span><b class="num">${fmt(bt.atr, 0)}</b></div>
-    <div><span>Stop if long now</span><b class="num">${fmt(bt.stopIfLong, 0)}</b></div>
+  <ol class="ev">${c.events.length ? c.events.map(e => `<li><time title="${esc(e.et)}">${esc(e.syd)}</time><span>${esc(e.text)}</span></li>`).join("") :
+    `<li><time>${esc(tm.rangeStart.syd)}</time><span>Range starts</span></li><li><time>${esc(tm.rangeEnd.syd)}</time><span>Range locks, order placed</span></li><li><time>${esc(tm.cancel.syd)}</time><span>Cancel if not filled</span></li><li><time>${esc(tm.flatten.syd)}</time><span>Flatten any open trade</span></li>`}</ol>
+  <div class="meta"><span>Last session (${esc(p.date)}): ${pr}</span></div>
+  <details><summary>Rules</summary><ul>${b.rules.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`];
+}
+function btcCard(b) {
+  const open = b.phase === "open";
+  return [open ? (b.openR >= 0 ? "open-up" : "open-dn") : "", `<h3>${esc(b.name)}</h3><div class="mute" style="font-size:13px">${esc(b.code)} · next 4h close ${esc(b.nextCandle.syd)} Sydney</div>
+  <span class="ph ${open ? "open" : ""}">${open ? "In the trade " + (b.openR >= 0 ? "+" : "−") + fmt(Math.abs(b.openR), 2) + "R" : "Flat: no signal"}</span>
+  <p class="lead">${open ? `Long from <b class="num">${fmt(b.entry, 0)}</b> since ${esc(b.since.syd)}. Trailing stop ${fmt(b.stop, 0)} locks ${R(b.lockedR)}.`
+    : `Needs a 4h close above <b class="num">${fmt(b.trigger, 0)}</b> (${fmt(b.distPct, 1)}% above the live price). ${b.aboveEma ? "" : "Price is below EMA 200, so the trend filter is off."}`}</p>
+  <div class="lv">
+    <div><span>Live price</span><b class="num">${fmt(b.live, 0)}</b></div>
+    <div><span>20-candle high</span><b class="num">${fmt(b.hi20, 0)}</b></div>
+    <div><span>EMA 200 (4h)</span><b class="num">${fmt(b.ema200, 0)}</b></div>
+    ${open ? `<div><span>Entry</span><b class="num">${fmt(b.entry, 0)}</b></div><div><span>Stop now</span><b class="num">${fmt(b.stop, 0)}</b></div><div><span>Initial stop</span><b class="num">${fmt(b.initStop, 0)}</b></div>` : ""}
+    <div><span>ATR 14 (4h)</span><b class="num">${fmt(b.atr, 0)}</b></div>
+    <div><span>Risk</span><b>1% per trade</b></div>
+    <div><span>Last 12 months</span><b class="num">${R(b.year.R, 1)}</b><span>${b.year.trades} trades, ${b.year.wins} wins</span></div>
   </div>
-  <p class="mute" style="font-size:12px;margin:8px 0 0">Recomputed here from BTC-USD hourly bars; your Telegram bot (Binance BTCUSDT) is the one that trades.</p>`;
-
+  <table><thead><tr><th>Recent trades (Sydney)</th><th class="r">In → out</th><th class="r">Result</th></tr></thead><tbody>
+  ${b.recent.map(t => `<tr><td>${esc(t.in.syd)}</td><td class="r num">${fmt(t.entry, 0)} → ${fmt(t.exit, 0)}</td><td class="r">${R(t.R)}</td></tr>`).join("")}</tbody></table>
+  <details><summary>Rules</summary><ul>${b.rules.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`];
+}
+let botsAt = null;
+function drawBots(J) {
+  for (const k of ["MNQ", "MGC", "BTC"]) {
+    const el = $("bot-" + k), b = J.bots[k];
+    if (!b) { el.className = "bot"; el.innerHTML = `<h3>${k}</h3><p class="mute">Not loaded this update.</p>`; continue; }
+    try { const [cls, h] = k === "BTC" ? btcCard(b) : orbCard({...b, key: k}); el.className = "bot " + cls; el.innerHTML = h; }
+    catch (e) { el.innerHTML = `<h3>${k}</h3><p class="mute">Couldn't draw this tracker.</p>`; }
+  }
+  botsAt = J.built.iso;
+  const da = J.bots.MNQ?.current?.dataAsOf?.syd;
+  $("botsub").innerHTML = `Rebuilt from futures prices every 5 minutes while a session is live (Yahoo runs about 10 minutes behind the exchange), so treat this as a mirror of the bots, and your broker as the truth. Updated <span id="botsago">${esc(ago(J.built.iso))}</span>${da ? `, prices to ${esc(da)} Sydney` : ""}.`;
+}
+async function loadBots() {
+  try { const r = await fetch("bots.json?t=" + Date.now(), {cache: "no-store"}); if (!r.ok) throw 0; drawBots(await r.json()); }
+  catch (e) { if (!botsAt) $("botsub").textContent = "The bot trackers couldn't load. They update on the live website only."; }
+}
+loadBots(); setInterval(loadBots, 60000);
+setInterval(() => { const s = $("botsago"); if (s && botsAt) s.textContent = ago(botsAt); }, 30000);
 
 // ---------- calendar + news ----------
-const safe = u => /^https?:\/\//.test(u || "") ? u : null;
-const ago = iso => { const m = (Date.now() - Date.parse(iso)) / 60000; return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
 const syd = iso => new Date(iso).toLocaleString("en-AU", {timeZone: "Australia/Sydney", weekday: "short", hour: "numeric", minute: "2-digit"});
 if (D.calendar == null) $("cal").innerHTML = `<p class="mute">The economic calendar didn't load this hour.</p>`;
 else if (!D.calendar.length) $("cal").innerHTML = `<p class="mute">No high or medium impact US releases in the next 48 hours.</p>`;

@@ -2,7 +2,9 @@ name: Build and publish dashboard
 
 on:
   schedule:
-    - cron: "7 * * * *"   # every hour
+    - cron: "7 * * * *"         # every hour: full rebuild (markets, news, picks, bots)
+    - cron: "*/5 13-21 * * 1-5" # MNQ session (US cash hours, UTC): bot trackers only
+    - cron: "*/5 0-4 * * 1-5"   # MGC Asia session (8pm-midnight ET, UTC): bot trackers only
   workflow_dispatch:
   push:
     branches: [main]
@@ -14,7 +16,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -25,8 +27,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python build.py
-      - run: mkdir -p _site && cp index.html _site/
+      - name: Build
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "7 * * * *" ]; then
+            python build.py bots
+          else
+            python build.py
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

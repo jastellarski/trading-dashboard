@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import news
+import bots
 
 import numpy as np
 import pandas as pd
@@ -139,56 +140,6 @@ def candles(df, n=120, nd=2):
             for x, o, h, l, c, a, b in zip(d.index, d.open, d.high, d.low, d.close, d.e20, d.e50)]
 
 
-# ---------- personal setups ----------
-def mnq_orb60():
-    """Inputs for the user's MNQ_ORB60 setup from NQ=F 5m bars (RTH 09:30-16:00 ET)."""
-    df, _ = chart("NQ=F", "60d", "5m")
-    df.index = df.index.tz_convert(ET)
-    t = df.index.time
-    rth = df[(t >= dt.time(9, 30)) & (t < dt.time(16, 0))]
-    days = rth.groupby(rth.index.date).agg(high=("high", "max"), low=("low", "min"),
-                                           open=("open", "first"), close=("close", "last"), n=("close", "size"))
-    days = days[days.n >= 70]  # full sessions only
-    rng = (days.high - days.low)
-    atr14 = rng.tail(14).mean()
-    last_day = days.index[-1]
-    stop = 0.25 * atr14
-    out = {"prevRthDate": str(last_day), "prevRthClose": r(days.close.iloc[-1]),
-           "prevRthHigh": r(days.high.iloc[-1]), "prevRthLow": r(days.low.iloc[-1]),
-           "atr14Rth": r(atr14), "stopPts": r(stop), "stopUsd1": r(stop * 2, 0), "targetPts": r(stop * 3),
-           "stopPts02": r(0.2 * atr14), "last": r(df.close.iloc[-1]),
-           "gapNow": r(df.close.iloc[-1] - days.close.iloc[-1]),
-           "recent": [{"d": str(i), "range": r(h - l), "chg": r(c - o)} for i, h, l, c, o in
-                      zip(days.index[-10:], days.high[-10:], days.low[-10:], days.close[-10:], days.open[-10:])]}
-    # Overnight (Globex) range since 18:00 ET
-    now = df.index[-1]
-    start = (now - pd.Timedelta(days=1)).replace(hour=18, minute=0) if now.time() < dt.time(18) else now.replace(hour=18, minute=0)
-    on = df[df.index >= start]
-    on = on[(on.index.time < dt.time(9, 30)) | (on.index.time >= dt.time(18))]
-    if len(on):
-        out["onHigh"], out["onLow"] = r(on.high.max()), r(on.low.min())
-    out["bias"] = "Long only (gap up)" if out["gapNow"] > 0 else "Short only (gap down)"
-    out["asOf"] = now.strftime("%Y-%m-%d %H:%M ET")
-    return out
-
-
-def btc_trend():
-    """State of the user's BTC 4h trend-breakout rules from 1h bars resampled to 4h."""
-    df, _ = chart("BTC-USD", "730d", "1h")
-    h4 = df.resample("4h", origin="epoch").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
-    h4 = h4.iloc[:-1]  # last closed candle only
-    e200 = ema(h4.close, 200)
-    a = atr(h4)
-    hi20 = h4.high.shift(1).rolling(20).max()
-    last = h4.iloc[-1]
-    signal = bool(last.close > hi20.iloc[-1] and last.close > e200.iloc[-1])
-    stop = max(last.close - 2 * a.iloc[-1], h4.low.tail(10).min())
-    return {"close": r(last.close), "candle": h4.index[-1].strftime("%Y-%m-%d %H:%M UTC"),
-            "hi20": r(hi20.iloc[-1]), "ema200": r(e200.iloc[-1]), "atr": r(a.iloc[-1]),
-            "aboveEma": bool(last.close > e200.iloc[-1]), "signal": signal,
-            "distToTrigger": r(pct(hi20.iloc[-1], last.close)), "stopIfLong": r(stop)}
-
-
 # ---------- crypto picks: trend continuation + news catalysts ----------
 def trend_read(df):
     """Daily trend state for one coin. dir = +1 up, -1 down, 0 none."""
@@ -253,6 +204,41 @@ def pick_coins(coin_rows, mentions, n=3):
     return picks[:n]
 
 
+OUT = HERE / "_site"
+SITE = "https://jastellarski.github.io/trading-dashboard/"
+
+
+def write_bots():
+    b = bots.all_bots()
+    OUT.mkdir(exist_ok=True)
+    (OUT / "bots.json").write_text(json.dumps(b, separators=(",", ":"), default=float))
+    for k, v in b["bots"].items():
+        if k == "BTC":
+            print(f"  bot BTC: {v['phase']}")
+        else:
+            c = v["current"]
+            print(f"  bot {k} {c['date']}: {c['phase']} {c.get('bias') or ''} {c.get('reason', '')}")
+            for e in c["events"]:
+                print(f"      {e['et']} | {e['text']}")
+    for e in b["errors"]:
+        print("  ! bots:", e)
+
+
+def bots_only():
+    """Fast update: keep the last full page, refresh only the bot trackers."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(SITE + "index.html", headers=UA), timeout=20) as r:
+            page = r.read()
+        assert b"__DATA__" not in page and len(page) > 10000
+    except Exception as e:
+        print(f"no live page to reuse ({e}); doing a full build")
+        return main()
+    OUT.mkdir(exist_ok=True)
+    (OUT / "index.html").write_bytes(page)
+    write_bots()
+    print("bots-only update done")
+
+
 def main():
     now_utc = dt.datetime.now(dt.timezone.utc)
     data = {"built": {"utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
@@ -282,10 +268,6 @@ def main():
         except Exception as e:
             data["errors"].append(f"{sym}: {e}")
 
-    try: data["orb"] = mnq_orb60()
-    except Exception as e: data["errors"].append(f"MNQ ORB: {e}")
-    try: data["btcTrend"] = btc_trend()
-    except Exception as e: data["errors"].append(f"BTC trend: {e}")
 
     rows = []
     for s in UNIVERSE:
@@ -315,7 +297,9 @@ def main():
 
     html = (HERE / "template.html").read_text()
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
-    (HERE / "index.html").write_text(html.replace("/*__DATA__*/null", blob))
+    OUT.mkdir(exist_ok=True)
+    (OUT / "index.html").write_text(html.replace("/*__DATA__*/null", blob))
+    write_bots()
     print(f"built index.html: {len(data['core'])} core, {len(rows)} coins scanned, {len(data.get('news', []))} news shown "
           f"of {data.get('newsCount', 0)} headlines, {len(data['calendar'] or [])} calendar events, {len(data['errors'])} errors")
     for p in data["picks"]:
@@ -329,4 +313,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    bots_only() if sys.argv[1:] == ["bots"] else main()
