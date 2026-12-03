@@ -11,6 +11,8 @@ import re, json, math, time, datetime as dt, urllib.request, urllib.parse
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
+import news
+
 import numpy as np
 import pandas as pd
 
@@ -187,51 +189,68 @@ def btc_trend():
             "distToTrigger": r(pct(hi20.iloc[-1], last.close)), "stopIfLong": r(stop)}
 
 
-# ---------- wild-card scanner ----------
-def scan(sym, df):
-    """Score a symbol for 'moving a lot' and for clean daily setups."""
-    if len(df) < 60:
+# ---------- crypto picks: trend continuation + news catalysts ----------
+def trend_read(df):
+    """Daily trend state for one coin. dir = +1 up, -1 down, 0 none."""
+    if len(df) < 80:
         return None
     c, h, l = df.close, df.high, df.low
     a = atr(df)
+    e20s, e50s = ema(c, 20), ema(c, 50)
+    e20, e50, A = e20s.iloc[-1], e50s.iloc[-1], a.iloc[-1]
     last, prev = df.iloc[-1], df.iloc[-2]
-    chg = pct(last.close, prev.close)
-    move_atr = (last.close - prev.close) / a.iloc[-2]
-    vol_ratio = (last.volume / df.volume.iloc[-21:-1].mean()) if df.volume.iloc[-21:-1].mean() else None
-    hi20, lo20 = h.iloc[-21:-1].max(), l.iloc[-21:-1].min()
-    e20, e50 = ema(c, 20).iloc[-1], ema(c, 50).iloc[-1]
+    slope = e20 - e20s.iloc[-6]
     rs = rsi(c).iloc[-1]
-    ranges = (h - l)
-    setups = []
-    # 1. 20-day breakout in trend direction
-    if last.close > hi20 and last.close > e50:
-        setups.append(("20-day breakout", f"Closed above the 20-day high {hi20:.4g}; trend up (above EMA50).", 3))
-    if last.close < lo20 and last.close < e50:
-        setups.append(("20-day breakdown", f"Closed below the 20-day low {lo20:.4g}; trend down (below EMA50).", 3))
-    # 2. NR7 / inside day = coil
-    if ranges.iloc[-1] == ranges.tail(7).min():
-        setups.append(("NR7 coil", "Narrowest range of the last 7 days: expansion often follows. Trade the break of today's high/low.", 2))
-    elif last.high < prev.high and last.low > prev.low:
-        setups.append(("Inside day", f"Inside yesterday's range. Break of {prev.high:.4g} / {prev.low:.4g} sets direction.", 2))
-    # 3. pullback to EMA20 in a strong trend
-    if e20 > e50 and c.iloc[-1] > e50 and abs(last.low - e20) / a.iloc[-1] < 0.35 and last.close > e20:
-        setups.append(("Trend pullback", f"Uptrend, tagged EMA20 ({e20:.4g}) and held. Long trigger above today's high.", 2))
-    if e20 < e50 and c.iloc[-1] < e50 and abs(last.high - e20) / a.iloc[-1] < 0.35 and last.close < e20:
-        setups.append(("Trend pullback (short)", f"Downtrend, tagged EMA20 ({e20:.4g}) and rejected. Short trigger below today's low.", 2))
-    # 4. exhaustion
-    if rs > 78: setups.append(("Stretched (RSI)", f"RSI {rs:.0f}: extended, chase risk high, watch for a failed push.", 1))
-    if rs < 22: setups.append(("Washed out (RSI)", f"RSI {rs:.0f}: oversold, watch for a reclaim of yesterday's high.", 1))
-    # 5. big move day
-    if abs(move_atr) >= 1.8:
-        setups.append(("Range expansion", f"Moved {move_atr:+.1f}x ATR today; day-2 continuation or fade of the extreme.", 2))
-    mover = abs(move_atr) * (1 + min(vol_ratio or 1, 4) / 4)
-    setup_score = sum(s[2] for s in setups)
-    return {"chg": r(chg), "moveAtr": r(move_atr), "volRatio": r(vol_ratio), "rsi": r(rs, 0),
-            "last": r(last.close, 4), "atrPct": r(a.iloc[-1] / last.close * 100),
-            "setups": [{"name": n, "why": w} for n, w, _ in setups],
-            "score": r(mover + setup_score, 2), "mover": r(mover, 2),
-            "trigLong": r(last.high, 4), "trigShort": r(last.low, 4),
-            "spark": [r(x, 4) for x in c.tail(30)]}
+    hi20, lo20 = h.iloc[-21:-1].max(), l.iloc[-21:-1].min()
+    d = 1 if (last.close > e20 > e50 and slope > 0) else -1 if (last.close < e20 < e50 and slope < 0) else 0
+    move_atr = (last.close - prev.close) / a.iloc[-2]
+    vol_ratio = last.volume / df.volume.iloc[-21:-1].mean() if df.volume.iloc[-21:-1].mean() else None
+    score, notes = 0.0, []
+    if d:
+        sep = min(abs(e20 - e50) / A, 2.0)
+        near = (hi20 - last.close) / A if d > 0 else (last.close - lo20) / A
+        score += 1.5 + sep
+        notes.append(f"{'Up' if d > 0 else 'Down'}trend: price {'above' if d > 0 else 'below'} a {'rising' if d > 0 else 'falling'} EMA 20, which is {'above' if d > 0 else 'below'} EMA 50.")
+        if near <= 1.0:
+            score += 1.0
+            notes.append(f"Within {max(near, 0):.1f} ATR of its 20-day {'high' if d > 0 else 'low'} ({hi20 if d > 0 else lo20:.4g}): breakout zone.")
+        if move_atr * d > 0.5:
+            score += min(move_atr * d, 2.0) * 0.6
+            notes.append(f"Moved {move_atr:+.1f} ATR today with the trend" + (f" on {vol_ratio:.1f}x average volume." if vol_ratio else "."))
+        if (d > 0 and rs > 78) or (d < 0 and rs < 22):
+            score -= 1.5
+            notes.append(f"RSI {rs:.0f} is stretched, so chasing here is late: wait for a pullback.")
+    else:
+        if abs(move_atr) >= 1.5:
+            notes.append(f"No clean trend, but moved {move_atr:+.1f} ATR today.")
+    trig = None
+    if d or abs(move_atr) >= 1.5:
+        dd = d or (1 if move_atr > 0 else -1)
+        level = max(prev.high, last.high) if dd > 0 else min(prev.low, last.low)
+        trig = {"dir": "Long" if dd > 0 else "Short", "entry": r(level, 6), "stop": r(level - dd * A, 6),
+                "target": r(level + dd * 2 * A, 6)}
+    return {"dir": d, "trendScore": r(score), "notes": notes, "rsi": r(rs, 0), "moveAtr": r(move_atr),
+            "chg": r(pct(last.close, prev.close)), "chg7d": r(pct(last.close, c.iloc[-8])),
+            "volRatio": r(vol_ratio), "last": r(last.close, 6), "atr": r(A, 6), "atrPct": r(A / last.close * 100),
+            "plan": trig, "spark": [r(x, 6) for x in c.tail(45)]}
+
+
+def pick_coins(coin_rows, mentions, n=3):
+    picks = []
+    for row in coin_rows:
+        heads = mentions.get(row["sym"], [])
+        news_score = min(len(heads), 6) * 0.6
+        total = row["trendScore"] + news_score
+        kinds = []
+        if row["dir"] and row["trendScore"] >= 2.5:
+            kinds.append("Trend continuation")
+        if len(heads) >= 2:
+            kinds.append("News catalyst")
+        if not kinds or not row["plan"]:
+            continue
+        picks.append({**row, "score": r(total), "kinds": kinds, "headlines": heads[:3], "newsCount": len(heads)})
+    picks.sort(key=lambda x: -x["score"])
+    return picks[:n]
 
 
 def main():
@@ -239,7 +258,7 @@ def main():
     data = {"built": {"utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
                       "sydney": now_utc.astimezone(SYD).strftime("%a %d %b %Y, %H:%M AEDT"),
                       "et": now_utc.astimezone(ET).strftime("%a %d %b, %H:%M ET")},
-            "core": [], "macro": [], "wild": [], "errors": []}
+            "core": [], "macro": [], "picks": [], "errors": []}
 
     for sym, name, kind, pv in CORE:
         try:
@@ -268,28 +287,41 @@ def main():
     try: data["btcTrend"] = btc_trend()
     except Exception as e: data["errors"].append(f"BTC trend: {e}")
 
-    syms = UNIVERSE
     rows = []
-    for s in syms:
+    for s in UNIVERSE:
         try:
             df, meta = chart(s, "1y", "1d")
-            res = scan(s, df)
+            res = trend_read(df)
             if res:
-                ticker = re.sub(r"\d+$", "", s.split("-")[0])
-                res.update({"sym": ticker, "binance": ticker + "USDT", "name": NAMES.get(s) or meta.get("shortName") or meta.get("longName") or s,
-                            "asOf": df.index[-1].strftime("%Y-%m-%d")})
+                tk = re.sub(r"\d+$", "", s.split("-")[0])
+                res.update({"sym": tk, "binance": tk + "USDT", "name": NAMES.get(s, tk)})
                 rows.append(res)
         except Exception as e:
             data["errors"].append(f"{s}: {e}")
         time.sleep(0.15)
-    rows.sort(key=lambda x: -x["score"])
-    data["wild"] = rows[:9]
     data["scanned"] = len(rows)
+
+    print("news:")
+    try:
+        ranked, raw = news.collect(log=print)
+        data["news"] = ranked[:10]
+        data["newsCount"] = len(raw)
+    except Exception as e:
+        ranked, raw = [], []
+        data["errors"].append(f"news: {e}")
+    data["calendar"] = news.calendar(log=print)
+    mentions = news.coin_mentions(raw, {row["sym"]: row["name"] for row in rows})
+    data["picks"] = pick_coins(rows, mentions)
 
     html = (HERE / "template.html").read_text()
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     (HERE / "index.html").write_text(html.replace("/*__DATA__*/null", blob))
-    print(f"built index.html: {len(data['core'])} core, {len(rows)} scanned, {len(data['errors'])} errors")
+    print(f"built index.html: {len(data['core'])} core, {len(rows)} coins scanned, {len(data.get('news', []))} news shown "
+          f"of {data.get('newsCount', 0)} headlines, {len(data['calendar'] or [])} calendar events, {len(data['errors'])} errors")
+    for p in data["picks"]:
+        print(f"  pick {p['sym']}: {p['kinds']} {p['plan']['dir']} score {p['score']} news {p['newsCount']}")
+    for n_ in data.get("news", [])[:5]:
+        print(f"  news [{n_['score']}] {n_['title'][:90]} ({n_['src']})")
     for e in data["errors"]:
         print("  !", e)
 

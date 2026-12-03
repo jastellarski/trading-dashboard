@@ -58,6 +58,22 @@ td.r,th.r{text-align:right}th{font-size:13px;color:var(--mute);font-weight:500}
 .w svg{width:100%;height:42px;display:block;margin:6px 0}
 .w ul{margin:6px 0 0;padding:0;list-style:none;font-size:14px}.w li{margin-bottom:6px}.w li b{font-weight:600}
 .meta{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 14px}
+.newsgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;margin-top:16px}
+.cal td{font-size:14px}.cal .t{white-space:nowrap;padding-right:12px}.imp{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.flag{display:block;font-size:12px;color:var(--red);font-weight:600}.past{opacity:.55}
+.nl{list-style:none;margin:0;padding:0}.nl li{padding:10px 0;border-bottom:1px solid var(--rule)}
+.nl a{color:var(--ink);font-weight:600;text-decoration:none}.nl a:hover{text-decoration:underline}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:3px}.chip{font-size:12px;font-weight:600;padding:1px 7px;background:var(--panel)}
+.chip.BTC{background:#f7931a22;color:light-dark(#9a5b00,#f7b25a)}.chip.Gold{background:#d9ad5533;color:var(--gold)}.chip.Indices{background:#2e6f8e22;color:var(--slate)}
+.pk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px;margin-top:16px}
+.p{border-top:3px solid var(--ink);padding-top:12px}.p.Long{border-top-color:var(--up)}.p.Short{border-top-color:var(--red)}
+.p header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.p .s{font:700 26px/1.1 "Source Serif 4",serif}.p svg{width:100%;height:56px;display:block;margin:8px 0}
+.p ul{margin:8px 0;padding-left:18px;font-size:14px}.p li{margin-bottom:4px}
+.plan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;background:var(--panel);padding:10px;font-size:13px;margin:10px 0}
+.plan b{display:block;font-size:15px}
+.p .hd{font-size:14px;margin:0;padding:0;list-style:none}.hd li{margin:0 0 6px}.hd a{color:var(--ink)}
+@media(max-width:900px){.newsgrid{grid-template-columns:1fr}}
 .groupt{margin-top:26px;font-size:15px;font-weight:600;border-bottom:3px solid var(--ink);padding-bottom:4px}
 footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
 code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
@@ -84,16 +100,25 @@ code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
   </div>
 </section>
 
+<section class="band" id="news">
+  <h2>What can move markets today</h2>
+  <p class="sub" style="margin-top:0">US data releases in the next 48 hours, and the biggest headlines of the last day ranked by how market-moving they look.</p>
+  <div class="newsgrid">
+    <div class="card"><h3>Calendar</h3><div id="cal"></div></div>
+    <div class="card"><h3>Headlines</h3><ol class="nl" id="nl"></ol></div>
+  </div>
+</section>
+
+<section class="band" id="picks">
+  <h2>Top 3 crypto plays</h2>
+  <p class="sub" style="margin-top:0" id="pksub"></p>
+  <div class="pk" id="pk"></div>
+</section>
+
 <section class="band" id="setups">
   <h2>Your setups today</h2>
   <p class="sub" style="margin-top:0">Inputs for the two systems you run. Times are Sydney.</p>
   <div class="grid2"><div class="card" id="orb"></div><div class="card" id="btc"></div></div>
-</section>
-
-<section class="band" id="watchlist">
-  <h2>Crypto wild cards: today's watchlist</h2>
-  <p class="sub" style="margin-top:0" id="wlsub"></p>
-  <div class="wl" id="wl"></div>
 </section>
 
 <footer class="band" id="foot"></footer>
@@ -212,19 +237,40 @@ if (bt) $("btc").innerHTML = `<h3>BTC 4-hour trend breakout</h3>
   <p class="mute" style="font-size:12px;margin:8px 0 0">Recomputed here from BTC-USD hourly bars; your Telegram bot (Binance BTCUSDT) is the one that trades.</p>`;
 
 
-// ---------- watchlist ----------
-$("wlsub").textContent = `Ranked from ${D.scanned} liquid coins by size of move (in ATRs, weighted by volume) plus daily setups found. Triggers are today's (UTC) high and low; prices marked live update from Binance every 20 seconds.`;
-const spark = v => { const lo = Math.min(...v), hi = Math.max(...v), n = v.length;
-  const pts = v.map((p, i) => `${(i / (n - 1) * 300).toFixed(1)},${(40 - (p - lo) / (hi - lo || 1) * 36).toFixed(1)}`).join(" ");
-  return `<svg viewBox="0 0 300 42" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${v[n - 1] >= v[0] ? "var(--up)" : "var(--red)"}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`; };
-const card = w => `<article class="w" id="w-${esc(w.sym).replace(/[^A-Za-z0-9-]/g, "")}"><header><div><div class="s">${esc(w.sym)}</div><div class="n">${esc(w.name)}</div></div>
-  <div style="text-align:right"><div class="num" data-live="${esc(w.binance)}">${fmt(w.last)}</div><span data-livechg="${esc(w.binance)}">${sg(w.chg)}</span></div></header>${spark(w.spark)}
-  <div class="meta"><span>${w.moveAtr >= 0 ? "+" : "−"}${fmt(Math.abs(w.moveAtr), 1)}× ATR</span><span>Vol ${w.volRatio == null ? "—" : fmt(w.volRatio, 1) + "× avg"}</span><span>RSI ${fmt(w.rsi, 0)}</span></div>
-  <ul>${w.setups.length ? w.setups.map(s => `<li><b>${esc(s.name)}.</b> ${esc(s.why)}</li>`).join("") : `<li class="mute">No clean setup; listed for the size of its move.</li>`}</ul>
-  <div class="meta">Long above <span class="num">${fmt(w.trigLong)}</span> · Short below <span class="num">${fmt(w.trigShort)}</span></div></article>`;
-$("wl").innerHTML = D.wild.map(card).join("");
+// ---------- calendar + news ----------
+const safe = u => /^https?:\/\//.test(u || "") ? u : null;
+const ago = iso => { const m = (Date.now() - Date.parse(iso)) / 60000; return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+const syd = iso => new Date(iso).toLocaleString("en-AU", {timeZone: "Australia/Sydney", weekday: "short", hour: "numeric", minute: "2-digit"});
+if (D.calendar == null) $("cal").innerHTML = `<p class="mute">The economic calendar didn't load this hour.</p>`;
+else if (!D.calendar.length) $("cal").innerHTML = `<p class="mute">No high or medium impact US releases in the next 48 hours.</p>`;
+else $("cal").innerHTML = `<table class="cal"><thead><tr><th>Sydney</th><th>Event</th><th class="r">Fcst / prev</th></tr></thead><tbody>${D.calendar.map(e => {
+  const past = Date.parse(e.utc) < Date.now();
+  return `<tr class="${past ? "past" : ""}"><td class="t">${esc(syd(e.utc))}<br><span class="mute" style="font-size:12px">${esc(e.et)}</span></td>
+  <td><span class="imp" style="background:${e.impact === "High" ? "var(--red)" : "var(--gold)"}" title="${esc(e.impact)} impact"></span>${esc(e.title)}${e.flag ? `<span class="flag">${esc(e.flag)}</span>` : ""}</td>
+  <td class="r num">${esc(e.forecast || "—")} / ${esc(e.previous || "—")}</td></tr>`; }).join("")}</tbody></table>
+  <p class="mute" style="font-size:12px">Red dot: high impact. Faded rows have already been released.</p>`;
+const nws = D.news || [];
+$("nl").innerHTML = nws.length ? nws.map(n => `<li><div class="chips">${n.markets.map(m => `<span class="chip ${esc(m)}">${esc(m === "BTC" ? "Crypto" : m)}</span>`).join("")}</div>
+  ${safe(n.link) ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : `<b>${esc(n.title)}</b>`}
+  <div class="meta"><span>${esc(n.src)}</span><span>${esc(ago(n.utc))}</span>${n.outlets > 1 ? `<span>${n.outlets} outlets</span>` : ""}<span>${esc(n.cats.join(", "))}</span></div>
+  ${n.why ? `<div style="font-size:14px;margin-top:2px">${esc(n.why)}</div>` : ""}</li>`).join("") : `<li class="mute">No market-moving headlines loaded this hour.</li>`;
 
-$("foot").innerHTML = `<p style="margin:0">Built ${esc(D.built.sydney)} (${esc(D.built.et)}). Data: Yahoo Finance daily and intraday bars; futures are front-month continuous (NQ=F, ES=F, GC=F), so micro contracts (MNQ, MES, MGC) share the same prices. Analytics refresh every hour; Bitcoin and coin prices tick live from Binance while the page is open<span id="livestat"></span>. Not financial advice: the watchlist is a scan, not a recommendation.
+// ---------- top 3 crypto ----------
+$("pksub").textContent = `Best 3 of ${D.scanned} coins (Bitcoin has its own panel above): either a clean daily trend that is still running, or a coin in the news, or both. Entry is a break of the 2-day high or low, stop 1 ATR, target 2 ATR. These rules are a starting point and have not been backtested.`;
+const spark = v => { const lo = Math.min(...v), hi = Math.max(...v), n = v.length;
+  const pts = v.map((p, i) => `${(i / (n - 1) * 300).toFixed(1)},${(52 - (p - lo) / (hi - lo || 1) * 48).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 300 56" preserveAspectRatio="none" aria-label="45-day price"><polyline points="${pts}" fill="none" stroke="${v[n - 1] >= v[0] ? "var(--up)" : "var(--red)"}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`; };
+const pk = p => `<article class="p ${esc(p.plan.dir)}" id="pick-${esc(p.sym)}"><header><div><div class="s">${esc(p.sym)}</div><div class="mute">${esc(p.name)}</div></div>
+  <div style="text-align:right"><div class="num" style="font-weight:600" data-live="${esc(p.binance)}">${fmt(p.last)}</div><span data-livechg="${esc(p.binance)}">${sg(p.chg)}</span></div></header>
+  <div class="chips" style="margin-top:8px"><span class="pill ${p.plan.dir === "Long" ? "on" : "off"}">${esc(p.plan.dir)} bias</span>${p.kinds.map(k => `<span class="pill">${esc(k)}</span>`).join("")}</div>
+  ${spark(p.spark)}
+  <div class="meta"><span>7d ${sg(p.chg7d, 1)}</span><span>RSI ${fmt(p.rsi, 0)}</span><span>ATR ${fmt(p.atrPct, 1)}%</span><span>Vol ${p.volRatio == null ? "—" : fmt(p.volRatio, 1) + "× avg"}</span></div>
+  <ul>${p.notes.map(n => `<li>${esc(n)}</li>`).join("")}${p.newsCount ? `<li>${p.newsCount} headline${p.newsCount > 1 ? "s" : ""} in the last 24 hours.</li>` : ""}</ul>
+  <div class="plan"><div><span class="mute">${p.plan.dir === "Long" ? "Buy above" : "Sell below"}</span><b class="num">${fmt(p.plan.entry)}</b></div><div><span class="mute">Stop</span><b class="num">${fmt(p.plan.stop)}</b></div><div><span class="mute">Target</span><b class="num">${fmt(p.plan.target)}</b></div></div>
+  ${p.headlines.length ? `<ul class="hd">${p.headlines.map(h => `<li>${safe(h.link) ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a>` : esc(h.title)} <span class="mute">${esc(h.src)}</span></li>`).join("")}</ul>` : ""}</article>`;
+$("pk").innerHTML = D.picks.length ? D.picks.map(pk).join("") : `<p class="mute">No coin has a clean trend or a news catalyst right now. Sitting out is a position.</p>`;
+
+$("foot").innerHTML = `<p style="margin:0">Built ${esc(D.built.sydney)} (${esc(D.built.et)}). Data: Yahoo Finance daily and intraday bars; futures are front-month continuous (NQ=F, ES=F, GC=F), so micro contracts (MNQ, MES, MGC) share the same prices. Analytics refresh every hour; Bitcoin and coin prices tick live from Binance while the page is open<span id="livestat"></span>. News: CoinDesk, Cointelegraph, Decrypt, CNBC, Kitco, FXStreet, Google News and Yahoo Finance; calendar: ForexFactory. Headlines are ranked by keyword rules, not read by a person. Not financial advice.
 ${D.errors.length ? `<br>Not loaded: ${esc(D.errors.join("; "))}` : ""}</p>`;
 render();
 
