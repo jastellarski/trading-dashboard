@@ -320,7 +320,9 @@ def main():
           f"of {data.get('newsCount', 0)} headlines, {len(data['calendar'] or [])} calendar events, {len(data['errors'])} errors")
     for p in data["picks"]:
         print(f"  pick {p['sym']}: {p['kinds']} {p['plan']['dir']} score {p['score']} news {p['newsCount']}")
-    for n_ in data.get("news", [])[:5]:
+    for e_ in data["calendar"] or []:
+        print(f"  cal {e_['sydney']} | {e_['title']} [{e_['impact']}] {e_['flag']}")
+    for n_ in data.get("news", []):
         print(f"  news [{n_['score']}] {n_['title'][:90]} ({n_['src']})")
     for e in data["errors"]:
         print("  !", e)

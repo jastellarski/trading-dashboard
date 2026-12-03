@@ -27,8 +27,6 @@ FEEDS = [
     ("Decrypt", "https://decrypt.co/feed"),
     ("CNBC", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
     ("CNBC Markets", "https://www.cnbc.com/id/20910258/device/rss/rss.html"),
-    ("Kitco", "https://www.kitco.com/rss/news"),
-    ("FXStreet", "https://www.fxstreet.com/rss/news"),
     ("Google News", gnews("Federal Reserve OR CPI OR inflation OR jobs report OR Treasury yields")),
     ("Google News", gnews("stock market Nasdaq S&P 500")),
     ("Google News", gnews("bitcoin OR crypto OR ethereum")),
@@ -68,6 +66,11 @@ MARKETS = {
     "Indices": r"\b(nasdaq|s&p|stocks?|equit\w*|dow|wall street|nvidia|apple|microsoft|tech shares|earnings)\b",
     "Macro": r"\b(fed|fomc|powell|cpi|pce|inflation|payrolls?|jobs|gdp|yields?|treasur\w*|dollar|tariffs?|recession)\b",
 }
+
+
+JUNK = re.compile(r"price (today|prediction|forecast|analysis)|predictions?:|\bhow to\b|should you (buy|sell)|"
+                  r"\bbest\b.*\b(buy|stocks?|coins?)\b|\btop \d+\b|\bvs\.? |\bquiz\b|\bpodcast\b|\bsponsored\b|"
+                  r"\bwhat is\b|\bexplained\b|\bguide\b|\bopinion\b", re.I)
 
 
 def fetch(url, timeout=15):
@@ -136,6 +139,7 @@ def collect(hours=30, log=print):
     now = dt.datetime.now(dt.timezone.utc)
     items = [i for i in items if now - i["t"] < dt.timedelta(hours=hours) and i["t"] <= now + dt.timedelta(minutes=10)]
     items = [i for i in items if i["link"].startswith(("https://", "http://"))]
+    items = [i for i in items if not JUNK.search(i["title"])]
     items.sort(key=lambda i: i["t"], reverse=True)
 
     # cluster near-duplicate stories across outlets
