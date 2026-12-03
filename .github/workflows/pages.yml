@@ -6,6 +6,10 @@ on:
     - cron: "*/5 13-21 * * 1-5" # MNQ session (US cash hours, UTC): bot trackers only
     - cron: "*/5 0-4 * * 1-5"   # MGC Asia session (8pm-midnight ET, UTC): bot trackers only
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "full or bots"
+        default: full
   push:
     branches: [main]
 
@@ -29,7 +33,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Build
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "7 * * * *" ]; then
+          if { [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "7 * * * *" ]; } || [ "${{ inputs.mode }}" = "bots" ]; then
             python build.py bots
           else
             python build.py
