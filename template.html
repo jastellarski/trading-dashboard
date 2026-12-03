@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Trading Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a morning market brief from a serious newspaper's markets desk; calm, exact, numbers first.
+   IDEA: the paper's daily "Markets" page: headline finding, the big chart, levels table, then the watchlist column.
+   PICTURE: one large candlestick chart of the selected market with EMA20/50 and today's key levels drawn on it.
+   COLOUR and TYPE: white paper, ink, newspaper red tab and down-moves, slate for EMAs, green for up-moves; Source Serif 4 + Inter.
+   LAYOUT: red tab, headline full width, macro ticker rule, market tabs over the chart + levels, then setups, then watchlist. */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e9eef0);--mute:light-dark(#5b6770,#9aa8b0);
+--rule:light-dark(#d5dde1,#2a3a43);--panel:light-dark(#e3ecf0,#17252c);--red:light-dark(#e3120b,#ff5a4f);
+--up:light-dark(#127a45,#3ccf86);--slate:light-dark(#2e6f8e,#7fb6d1);--gold:light-dark(#a8781c,#d9ad55)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;font-weight:700;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.4vw,48px)}h2{font-size:clamp(24px,2.6vw,30px);margin-bottom:6px}h3{font-size:20px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:14px;padding:4px 10px;margin-bottom:14px}
+.sub{color:var(--mute);margin:10px 0 0;max-width:72ch}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.up{color:var(--up)}.dn{color:var(--red)}.mute{color:var(--mute)}
+.ticker{display:flex;flex-wrap:wrap;gap:6px 28px;border-top:3px solid var(--ink);border-bottom:1px solid var(--rule);padding:10px 0;margin-top:22px;font-size:14px}
+.ticker b{font-weight:600;margin-right:6px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-bottom:1px solid var(--rule)}
+.tabs button{all:unset;cursor:pointer;padding:12px 14px 14px;border-top:4px solid transparent;min-height:44px}
+.tabs button[aria-selected=true]{border-top-color:var(--red);background:var(--panel)}
+.tabs button:focus-visible{outline:2px solid var(--slate);outline-offset:-2px}
+.tabs .nm{font-size:13px;color:var(--mute);display:block}.tabs .px{font:600 clamp(18px,2.2vw,26px)/1.2 "Source Serif 4",serif}
+.tabs .ch{font-size:13px;font-weight:600}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0;background:var(--panel)}
+.fig{position:relative;min-height:420px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.side{padding:16px 18px;border-left:1px solid var(--rule);font-size:14px}
+.side h3{margin-bottom:4px}.verdict{font-weight:600;margin:2px 0 12px}
+table{border-collapse:collapse;width:100%}td,th{padding:5px 0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+td.r,th.r{text-align:right}th{font-size:13px;color:var(--mute);font-weight:500}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--rule);padding:6px 8px;font-size:12px;line-height:1.4;display:none;box-shadow:0 4px 14px #0002;z-index:2}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute);padding:8px 14px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px;margin-top:16px}
+.card{border-top:3px solid var(--ink);padding-top:12px}
+.big{font:700 clamp(26px,3vw,34px)/1.1 "Source Serif 4",serif;margin:6px 0}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--panel)}
+.pill.on{background:var(--up);color:#fff}.pill.off{background:var(--red);color:#fff}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 18px;margin:12px 0}
+.kv div{border-bottom:1px solid var(--rule);padding-bottom:6px}.kv span{display:block;font-size:13px;color:var(--mute)}
+.kv b{font-weight:600}
+.wl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:20px;margin-top:12px}
+.w{border-top:1px solid var(--ink);padding-top:10px}
+.w header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.w .s{font-weight:600}.w .n{font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.w svg{width:100%;height:42px;display:block;margin:6px 0}
+.w ul{margin:6px 0 0;padding:0;list-style:none;font-size:14px}.w li{margin-bottom:6px}.w li b{font-weight:600}
+.meta{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 14px}
+.groupt{margin-top:26px;font-size:15px;font-weight:600;border-bottom:3px solid var(--ink);padding-bottom:4px}
+footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
+code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
+@media(max-width:900px){.main{grid-template-columns:1fr}.side{border-left:0;border-top:1px solid var(--rule)}}
+@media(max-width:600px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.fig{min-height:320px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <span class="tab">Daily brief</span>
+  <h1 id="headline">Loading the markets…</h1>
+  <p class="sub" id="dek"></p>
+  <div class="ticker" id="ticker"></div>
+</header>
+
+<section class="band" id="markets" style="padding-top:0">
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="main">
+    <div>
+      <div class="fig" id="fig"><svg id="chart" aria-label="Daily candlestick chart"></svg><div class="tip" id="tip"></div></div>
+      <div class="legend"><span><i style="background:var(--slate)"></i>EMA 20</span><span><i style="background:var(--gold)"></i>EMA 50</span><span><i style="background:var(--red);height:1px"></i>Prior day high / low</span><span><i style="background:var(--mute);height:1px"></i>20-day high / low</span></div>
+    </div>
+    <aside class="side" id="side"></aside>
+  </div>
+</section>
+
+<section class="band" id="setups">
+  <h2>Your setups today</h2>
+  <p class="sub" style="margin-top:0">Inputs for the two systems you run. Times are Sydney.</p>
+  <div class="grid2"><div class="card" id="orb"></div><div class="card" id="btc"></div></div>
+</section>
+
+<section class="band" id="watchlist">
+  <h2>Crypto wild cards: today's watchlist</h2>
+  <p class="sub" style="margin-top:0" id="wlsub"></p>
+  <div class="wl" id="wl"></div>
+</section>
+
+<footer class="band" id="foot"></footer>
+
+<script>
+{
+const D = /*__DATA__*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (v, d) => v == null ? "—" : Number(v).toLocaleString("en-US", {minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : Math.abs(v) < 10 ? 3 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : Math.abs(v) < 10 ? 4 : 2)});
+const sg = (v, d = 2, suf = "%") => v == null ? "—" : `<span class="num ${v >= 0 ? "up" : "dn"}">${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), d)}${suf}</span>`;
+const px = (a, v) => fmt(v, a.sym === "BTC-USD" ? 0 : 2);
+const pct = (a, b) => (a / b - 1) * 100;
+
+// ---------- headline ----------
+const core = D.core, by = Object.fromEntries(core.map(c => [c.sym, c]));
+const lead = [...core].sort((a, b) => Math.abs(b.chg1d / b.atrPct) - Math.abs(a.chg1d / a.atrPct))[0];
+const verb = v => v >= 0 ? "jumps" : "drops";
+let hl = `${lead.name.split(" (")[0]} ${verb(lead.chg1d)} ${fmt(Math.abs(lead.chg1d), 1)}%`;
+const others = core.filter(c => c !== lead && Math.abs(c.chg1d) >= 1);
+if (others.length) hl += `; ${others.map(o => `${o.name.split(" (")[0].toLowerCase()} ${o.chg1d >= 0 ? "up" : "down"} ${fmt(Math.abs(o.chg1d), 1)}%`).join(", ")}`;
+$("headline").textContent = hl;
+const calm = core.filter(c => Math.abs(c.chg1d) < 1).map(c => c.name.split(" (")[0]);
+$("dek").textContent = `${D.built.sydney}. ${calm.length ? calm.join(" and ") + " barely moved. " : ""}` +
+  `Regimes: ${core.map(c => `${c.name.split(" (")[0]} ${c.regime.toLowerCase()}`).join(", ")}.`;
+$("ticker").innerHTML = D.macro.map(m => `<span><b>${esc(m.name)}</b><span class="num">${fmt(m.last)}</span> ${sg(m.chg)} <span class="mute">5d</span> ${sg(m.chg5d, 1)}</span>`).join("");
+
+// ---------- market tabs + chart ----------
+let sel = 0; try { sel = Math.max(0, core.findIndex(c => c.sym === localStorage.getItem("td-sel"))); } catch (e) {}
+$("tabs").innerHTML = core.map((c, i) => `<button role="tab" id="tab-${i}" aria-selected="${i === sel}" data-i="${i}">
+  <span class="nm">${esc(c.name)}</span><span class="px num" ${c.sym === "BTC-USD" ? 'data-live="BTCUSDT"' : ""}>${px(c, c.last)}</span> <span class="ch" ${c.sym === "BTC-USD" ? 'data-livechg="BTCUSDT"' : ""}>${sg(c.chg1d)}</span></button>`).join("");
+$("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; sel = +b.dataset.i; try { localStorage.setItem("td-sel", core[sel].sym); } catch (e) {} render(); });
+
+function side(a) {
+  const rsiTxt = a.rsi > 70 ? "overbought" : a.rsi < 30 ? "oversold" : "neutral";
+  const pos = (a.last - a.lo20) / (a.hi20 - a.lo20) * 100;
+  const rows = [
+    ["Prior day high", px(a, a.pdh)], ["Prior day low", px(a, a.pdl)], ["Prior close", px(a, a.pdc)],
+    ["Last 5 days high / low", `${px(a, a.wkHi)} / ${px(a, a.wkLo)}`], ["20-day high / low", `${px(a, a.hi20)} / ${px(a, a.lo20)}`],
+    ["52-week high / low", `${px(a, a.hi52)} / ${px(a, a.lo52)}`],
+    ["EMA 20 / 50 / 200", `${px(a, a.ema20)} / ${px(a, a.ema50)} / ${px(a, a.ema200)}`],
+    ["ATR 14 (daily)", `${px(a, a.atr)} <span class="mute">(${fmt(a.atrPct, 1)}%)</span>` + (a.atrUsd ? `<br><span class="mute">$${fmt(a.atrUsd, 0)} per micro</span>` : "")],
+    ["RSI 14", `${fmt(a.rsi, 0)} <span class="mute">${rsiTxt}</span>`],
+    ["Realised vol 20d", `${fmt(a.rv20, 0)}% <span class="mute">${fmt(a.rvRank, 0)}th pct</span>`],
+    ["Bollinger width", `${fmt(a.bbwRank, 0)}th pct <span class="mute">of 6 months</span>`],
+    ["Change 5d / 1m / YTD", `${sg(a.chg5d, 1)} ${sg(a.chg1m, 1)} ${sg(a.chgYTD, 1)}`]];
+  let take = a.regime === "Uptrend" ? "Buy dips toward EMA 20; avoid shorts." :
+    a.regime === "Downtrend" ? "Sell rallies toward EMA 20; avoid catching the knife." :
+    a.regime === "Coiling" ? "Volatility is compressed: wait for the range break." : "No clear trend: fade the 5-day extremes or stand aside.";
+  if (a.rsi < 25) take += " RSI is washed out, so shorts here are late.";
+  if (a.rsi > 75) take += " RSI is stretched, so longs here are late.";
+  $("side").innerHTML = `<h3>${esc(a.name)}</h3><p class="verdict">${esc(a.regime)} · trend score ${a.trendScore > 0 ? "+" : ""}${a.trendScore} of 3 · ${pos < 0 ? "below its 20-day low" : pos > 100 ? "above its 20-day high" : fmt(pos, 0) + "% up its 20-day range"}</p>
+  <p style="margin:0 0 10px">${esc(take)}</p>
+  <table><tbody>${rows.map(([k, v]) => `<tr><td>${k}</td><td class="r num">${v}</td></tr>`).join("")}</tbody></table>
+  <p class="mute" style="margin:8px 0 0;font-size:12px">Daily bars to ${esc(a.asOf)}${a.kind === "crypto" ? "; today's bar is still open" : ""}.</p>`;
+}
+
+const svg = $("chart"), tip = $("tip");
+function draw() {
+  const a = core[sel], W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const small = W < 520, cs = a.candles.slice(small ? -60 : -120);
+  const L = 8, R = small ? 56 : 70, T = 14, B = 26, iw = W - L - R, ih = H - T - B;
+  const lv = [[a.pdh, "PDH", "var(--red)"], [a.pdl, "PDL", "var(--red)"], [a.hi20, "20d H", "var(--mute)"], [a.lo20, "20d L", "var(--mute)"]];
+  let lo = Math.min(...cs.map(c => c[3]), ...lv.map(l => l[0])), hi = Math.max(...cs.map(c => c[2]), ...lv.map(l => l[0]));
+  const pad = (hi - lo) * .04; lo -= pad; hi += pad;
+  const y = v => T + (hi - v) / (hi - lo) * ih, step = iw / cs.length, x = i => L + i * step + step / 2, bw = Math.max(1, step * .62);
+  let g = "";
+  for (let k = 0; k <= 5; k++) { const v = lo + (hi - lo) * k / 5; g += `<line x1="${L}" x2="${L + iw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${W - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${px(a, v)}</text>`; }
+  let lastM = "";
+  cs.forEach((c, i) => { const m = c[0].slice(0, 7); if (m !== lastM && i > 2) g += `<text x="${x(i)}" y="${H - 8}" font-size="11" fill="var(--mute)" text-anchor="middle">${new Date(c[0] + "T12:00").toLocaleString("en", {month: "short"})}</text>`; lastM = m; });
+  lv.forEach(([v, n, col]) => g += `<line x1="${L}" x2="${L + iw}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4"/><text x="${L + 4}" y="${y(v) - 4}" font-size="11" fill="${col}">${n} ${small ? "" : px(a, v)}</text>`);
+  cs.forEach((c, i) => { const up = c[4] >= c[1], col = up ? "var(--up)" : "var(--red)";
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(c[2])}" y2="${y(c[3])}" stroke="${col}"/><rect x="${x(i) - bw / 2}" y="${y(Math.max(c[1], c[4]))}" width="${bw}" height="${Math.max(1, Math.abs(y(c[1]) - y(c[4])))}" fill="${up ? "var(--bg)" : col}" stroke="${col}"/>`; });
+  const path = k => "M" + cs.map((c, i) => `${x(i).toFixed(1)},${y(c[k]).toFixed(1)}`).join("L");
+  g += `<path d="${path(5)}" fill="none" stroke="var(--slate)" stroke-width="1.8"/><path d="${path(6)}" fill="none" stroke="var(--gold)" stroke-width="1.8"/>`;
+  const ly = y(a.last); g += `<rect x="${W - R + 2}" y="${ly - 9}" width="${R - 4}" height="18" fill="var(--ink)"/><text x="${W - 4}" y="${ly + 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--bg)">${px(a, a.last)}</text>`;
+  g += `<line id="xh" y1="${T}" y2="${T + ih}" stroke="var(--mute)" stroke-width="1" visibility="hidden"/>`;
+  svg.innerHTML = g;
+  svg.onpointermove = e => { const r = svg.getBoundingClientRect(), i = Math.floor((e.clientX - r.left - L) / step); const c = cs[i];
+    if (!c) { tip.style.display = "none"; return; }
+    const xh = svg.querySelector("#xh"); xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${c[0]}</b><br>O ${px(a, c[1])} H ${px(a, c[2])}<br>L ${px(a, c[3])} C ${px(a, c[4])}<br>Day ${sg((c[4] / c[1] - 1) * 100)}`;
+    tip.style.display = "block"; const tx = x(i) + 12 + 150 > W ? x(i) - 162 : x(i) + 12; tip.style.left = tx + "px"; tip.style.top = (T + 6) + "px"; };
+  svg.onpointerleave = () => { tip.style.display = "none"; const xh = svg.querySelector("#xh"); xh && xh.setAttribute("visibility", "hidden"); };
+}
+function render() { document.querySelectorAll("#tabs button").forEach((b, i) => b.setAttribute("aria-selected", i === sel)); side(core[sel]); draw(); }
+const ro = new ResizeObserver(draw); ro.observe(svg);
+
+// ---------- personal setups ----------
+const o = D.orb, bt = D.btcTrend;
+if (o) $("orb").innerHTML = `<h3>MNQ 60-minute opening range breakout</h3>
+  <p class="mute" style="margin:4px 0 0">Next US cash session · range 1:30–2:30am Sydney · stop-entry 1 tick beyond · cancel 5am · flat 7:55am</p>
+  <div class="big num">${o.gapNow >= 0 ? "Leaning long" : "Leaning short"} <span class="pill">${sg(o.gapNow, 2, " pts")} vs last close</span></div>
+  <p style="margin:0">Bias is set by the 9:30 ET open versus the last cash close of <b class="num">${fmt(o.prevRthClose, 2)}</b>. Right now NQ trades at <b class="num">${fmt(o.last, 2)}</b>, so the gap is ${o.gapNow >= 0 ? "up" : "down"} so far; confirm at the open.</p>
+  <div class="kv">
+    <div><span>RTH range ATR 14</span><b class="num">${fmt(o.atr14Rth, 1)} pts</b></div>
+    <div><span>Stop (0.25 × ATR)</span><b class="num">${fmt(o.stopPts, 1)} pts · $${fmt(o.stopUsd1, 0)}/MNQ</b></div>
+    <div><span>Target (3R)</span><b class="num">${fmt(o.targetPts, 0)} pts</b></div>
+    <div><span>Skip-cap check ($450)</span><b>${o.stopUsd1 <= 450 ? "Trade: 1 MNQ fits" : "Skip: risk over cap"}</b></div>
+    <div><span>Last RTH high / low</span><b class="num">${fmt(o.prevRthHigh, 2)} / ${fmt(o.prevRthLow, 2)}</b></div>
+    <div><span>Overnight high / low</span><b class="num">${fmt(o.onHigh, 2)} / ${fmt(o.onLow, 2)}</b></div>
+  </div>
+  <table><thead><tr><th>Session</th><th class="r">Range</th><th class="r">Open→close</th></tr></thead><tbody>
+  ${o.recent.slice().reverse().slice(0, 6).map(d => `<tr><td>${esc(d.d)}</td><td class="r num">${fmt(d.range, 0)}</td><td class="r">${sg(d.chg, 0, "")}</td></tr>`).join("")}</tbody></table>
+  <p class="mute" style="font-size:12px;margin:8px 0 0">From NQ=F 5-minute bars to ${esc(o.asOf)}. The tighter 0.2 × ATR stop variant would be ${fmt(o.stopPts02, 1)} pts (not applied).</p>`;
+if (bt) $("btc").innerHTML = `<h3>BTC 4-hour trend breakout</h3>
+  <p class="mute" style="margin:4px 0 0">Long only · close above the prior 20-candle high and above EMA 200</p>
+  <div class="big num">${bt.signal ? "Entry signal" : "No entry"} <span class="pill ${bt.signal ? "on" : "off"}">${bt.aboveEma ? "above" : "below"} EMA 200</span></div>
+  <p style="margin:0">Last closed 4h candle (${esc(bt.candle)}) closed at <b class="num">${fmt(bt.close, 0)}</b>. ${bt.signal ? "Both conditions are met." : `A close above <b class="num">${fmt(Math.max(bt.hi20, bt.ema200), 0)}</b> is needed, ${fmt(pct(Math.max(bt.hi20, bt.ema200), bt.close), 1)}% away.`}</p>
+  <div class="kv">
+    <div><span>20-candle high</span><b class="num">${fmt(bt.hi20, 0)}</b></div>
+    <div><span>EMA 200 (4h)</span><b class="num">${fmt(bt.ema200, 0)}</b></div>
+    <div><span>ATR 14 (4h)</span><b class="num">${fmt(bt.atr, 0)}</b></div>
+    <div><span>Stop if long now</span><b class="num">${fmt(bt.stopIfLong, 0)}</b></div>
+  </div>
+  <p class="mute" style="font-size:12px;margin:8px 0 0">Recomputed here from BTC-USD hourly bars; your Telegram bot (Binance BTCUSDT) is the one that trades.</p>`;
+
+
+// ---------- watchlist ----------
+$("wlsub").textContent = `Ranked from ${D.scanned} liquid coins by size of move (in ATRs, weighted by volume) plus daily setups found. Triggers are today's (UTC) high and low; prices marked live update from Binance every 20 seconds.`;
+const spark = v => { const lo = Math.min(...v), hi = Math.max(...v), n = v.length;
+  const pts = v.map((p, i) => `${(i / (n - 1) * 300).toFixed(1)},${(40 - (p - lo) / (hi - lo || 1) * 36).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 300 42" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${v[n - 1] >= v[0] ? "var(--up)" : "var(--red)"}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`; };
+const card = w => `<article class="w" id="w-${esc(w.sym).replace(/[^A-Za-z0-9-]/g, "")}"><header><div><div class="s">${esc(w.sym)}</div><div class="n">${esc(w.name)}</div></div>
+  <div style="text-align:right"><div class="num" data-live="${esc(w.binance)}">${fmt(w.last)}</div><span data-livechg="${esc(w.binance)}">${sg(w.chg)}</span></div></header>${spark(w.spark)}
+  <div class="meta"><span>${w.moveAtr >= 0 ? "+" : "−"}${fmt(Math.abs(w.moveAtr), 1)}× ATR</span><span>Vol ${w.volRatio == null ? "—" : fmt(w.volRatio, 1) + "× avg"}</span><span>RSI ${fmt(w.rsi, 0)}</span></div>
+  <ul>${w.setups.length ? w.setups.map(s => `<li><b>${esc(s.name)}.</b> ${esc(s.why)}</li>`).join("") : `<li class="mute">No clean setup; listed for the size of its move.</li>`}</ul>
+  <div class="meta">Long above <span class="num">${fmt(w.trigLong)}</span> · Short below <span class="num">${fmt(w.trigShort)}</span></div></article>`;
+$("wl").innerHTML = D.wild.map(card).join("");
+
+$("foot").innerHTML = `<p style="margin:0">Built ${esc(D.built.sydney)} (${esc(D.built.et)}). Data: Yahoo Finance daily and intraday bars; futures are front-month continuous (NQ=F, ES=F, GC=F), so micro contracts (MNQ, MES, MGC) share the same prices. Analytics refresh every hour; Bitcoin and coin prices tick live from Binance while the page is open<span id="livestat"></span>. Not financial advice: the watchlist is a scan, not a recommendation.
+${D.errors.length ? `<br>Not loaded: ${esc(D.errors.join("; "))}` : ""}</p>`;
+render();
+
+// ---------- live crypto prices (Binance public API; fails quietly where blocked) ----------
+const liveSyms = [...new Set([...document.querySelectorAll("[data-live]")].map(e => e.dataset.live))];
+async function live() {
+  try {
+    // one request per coin, so a coin Binance doesn't list can't break the rest
+    const got = await Promise.allSettled(liveSyms.map(sy => fetch(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${sy}&type=MINI`).then(r => r.ok ? r.json() : Promise.reject())));
+    const rows = got.filter(g => g.status === "fulfilled").map(g => g.value);
+    if (!rows.length) throw 0;
+    for (const t of rows) {
+      const last = +t.lastPrice, chg = (last / +t.openPrice - 1) * 100;
+      document.querySelectorAll(`[data-live="${t.symbol}"]`).forEach(e => { e.textContent = t.symbol === "BTCUSDT" ? fmt(last, 0) : fmt(last); e.title = "Live, rolling 24h"; });
+      document.querySelectorAll(`[data-livechg="${t.symbol}"]`).forEach(e => e.innerHTML = sg(chg) + ' <span class="mute" style="font-weight:400">24h live</span>');
+    }
+    $("livestat").textContent = " (last tick " + new Date().toLocaleTimeString() + ")";
+  } catch (e) {}
+}
+if (liveSyms.length) { live(); setInterval(live, 20000); }
+}
+</script>
+</body>
+</html>
