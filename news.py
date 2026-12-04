@@ -254,11 +254,23 @@ URGENT = re.compile(r"\b(breaking|urgent|flash|just in|alert|surprise\w*|unexpec
 HEAVY = {"Fed / rates", "Inflation", "Jobs", "Trade / geopolitics", "Crypto stress", "Crypto regulation", "Yields / dollar"}
 
 
+LOCAL_NOISE = re.compile(r"\b(per gram|per tola|tola|22k|24k|22-carat|24-carat|carat|sovereign gold|jewell?ery|"
+                         r"dubai|uae|karachi|pakistan|kerala|chennai|mumbai|hyderabad|rupees?|rs\.?|dh\d|aed|naira|ringgit|"
+                         r"philippine|peso)\b", re.I)
+BIG_CB = re.compile(r"\b(fed|fomc|powell|federal reserve|warsh|hassett|u\.?s\.?|us|treasury|ecb|lagarde|bank of japan|boj|"
+                    r"ueda|bank of england|boe|pboc|people's bank of china|white house|trump)\b", re.I)
+
+
 def breaking(log=print, max_age_min=90):
     """Headlines from the last 90 minutes that look market-moving right now."""
     ranked, _ = collect(hours=max_age_min / 60, log=log, feeds=FAST_FEEDS, yahoo=False)
     out = []
     for n in ranked:
+        if LOCAL_NOISE.search(n["title"]):
+            continue
+        if set(n["cats"]) & {"Fed / rates", "Inflation", "Jobs", "Yields / dollar"} and not BIG_CB.search(n["title"]) \
+                and not set(n["cats"]) & {"Crypto stress", "Crypto regulation", "Trade / geopolitics"}:
+            continue  # another country's rates/inflation news: rarely moves US futures, gold or BTC
         heavy = bool(HEAVY & set(n["cats"]))
         urgent_word = bool(URGENT.search(n["title"]))
         if heavy and (urgent_word or n["outlets"] >= 3 or n["score"] >= 10):
