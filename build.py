@@ -220,6 +220,9 @@ def write_bots():
             print(f"  bot {k} {c['date']}: {c['phase']} {c.get('bias') or ''} {c.get('reason', '')}")
             for e in c["events"]:
                 print(f"      {e['et']} | {e['text']}")
+    print(f"  alerts: {len(b.get('breaking', []))} breaking, {len(b.get('moves', []))} sharp moves")
+    for n in b.get("breaking", []):
+        print(f"    [{n['level']}] {n['title'][:100]} ({n['src']}, {n['outlets']} outlets)")
     for e in b["errors"]:
         print("  ! bots:", e)
 
