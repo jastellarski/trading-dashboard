@@ -183,12 +183,12 @@ $("headline").textContent = hl;
 const calm = core.filter(c => Math.abs(c.chg1d) < 1).map(c => c.name.split(" (")[0]);
 $("dek").textContent = `${D.built.sydney}. ${calm.length ? calm.join(" and ") + " barely moved. " : ""}` +
   `Regimes: ${core.map(c => `${c.name.split(" (")[0]} ${c.regime.toLowerCase()}`).join(", ")}.`;
-$("ticker").innerHTML = D.macro.map(m => `<span><b>${esc(m.name)}</b><span class="num">${fmt(m.last)}</span> ${sg(m.chg)} <span class="mute">5d</span> ${sg(m.chg5d, 1)}</span>`).join("");
+$("ticker").innerHTML = D.macro.map(m => `<span><b>${esc(m.name)}</b><span class="num" data-q="${esc(m.sym)}">${fmt(m.last)}</span> <span data-qchg="${esc(m.sym)}">${sg(m.chg)}</span> <span class="mute">5d</span> ${sg(m.chg5d, 1)}</span>`).join("");
 
 // ---------- market tabs + chart ----------
 let sel = 0; try { sel = Math.max(0, core.findIndex(c => c.sym === localStorage.getItem("td-sel"))); } catch (e) {}
 $("tabs").innerHTML = core.map((c, i) => `<button role="tab" id="tab-${i}" aria-selected="${i === sel}" data-i="${i}">
-  <span class="nm">${esc(c.name)}</span><span class="px num" ${c.sym === "BTC-USD" ? 'data-live="BTCUSDT"' : ""}>${px(c, c.last)}</span> <span class="ch" ${c.sym === "BTC-USD" ? 'data-livechg="BTCUSDT"' : ""}>${sg(c.chg1d)}</span></button>`).join("");
+  <span class="nm">${esc(c.name)}</span><span class="px num" ${c.sym === "BTC-USD" ? 'data-live="BTCUSDT"' : `data-q="${esc(c.sym)}"`}>${px(c, c.last)}</span> <span class="ch" ${c.sym === "BTC-USD" ? 'data-livechg="BTCUSDT"' : `data-qchg="${esc(c.sym)}"`}>${sg(c.chg1d)}</span></button>`).join("");
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; sel = +b.dataset.i; try { localStorage.setItem("td-sel", core[sel].sym); } catch (e) {} render(); });
 
 function side(a) {
@@ -331,7 +331,13 @@ function drawBias(B) {
   if (ok) $("biassub").innerHTML = `From the last closed 4-hour candle (${esc(ok.candle.syd)}–${esc(ok.candleEnd.syd.replace(/^\w+ /, ""))} Sydney) and the 4h EMA 20/50 trend. <b>High</b>: candle and trend agree. <b>Medium</b>: one of them, the other neutral. <b>Low</b>: the latest candle points against the trend. Next 4h close ${esc(ok.nextUpdate.syd)} Sydney.`;
 }
 let botsAt = null;
+function drawQuotes(Q) {
+  if (!Q) return;
+  document.querySelectorAll("[data-q]").forEach(e => { const q = Q[e.dataset.q]; if (q) { e.textContent = fmt(q.last, 2); e.title = "As of " + q.t.syd + " Sydney (about 10 min delayed)"; } });
+  document.querySelectorAll("[data-qchg]").forEach(e => { const q = Q[e.dataset.qchg]; if (q && q.chg != null) e.innerHTML = sg(q.chg); });
+}
 function drawBots(J) {
+  drawQuotes(J.quotes);
   drawBias(J.bias);
   for (const k of ["MNQ", "MGC", "BTC"]) {
     const el = $("bot-" + k), b = J.bots[k];

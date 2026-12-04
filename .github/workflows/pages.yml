@@ -1,15 +1,21 @@
 name: Build and publish dashboard
 
+# GitHub's cron scheduler is best-effort and can skip runs for hours, so the site
+# keeps itself fresh with a loop: each run publishes, waits, then starts the next run
+# (workflow_dispatch from GITHUB_TOKEN is allowed to start a new run).
+# A full rebuild (markets, news, picks) happens about once an hour; the runs in
+# between refresh prices, the 4H bias and the bot trackers.
+# To stop the loop: Actions -> this workflow -> "..." -> Disable workflow.
+# The cron entries below only restart the loop if it ever breaks.
+
 on:
   schedule:
-    - cron: "7 * * * *"         # every hour: full rebuild (markets, news, picks, bots)
-    - cron: "*/5 13-21 * * 1-5" # MNQ session (US cash hours, UTC): bot trackers only
-    - cron: "*/5 0-4 * * 1-5"   # MGC Asia session (8pm-midnight ET, UTC): bot trackers only
+    - cron: "7 * * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "full or bots"
-        default: full
+        description: "full, bots or auto"
+        default: auto
   push:
     branches: [main]
 
@@ -17,10 +23,14 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
+
+env:
+  LOOP_WAIT_SECONDS: "180"
 
 jobs:
   build:
@@ -30,17 +40,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
       - run: pip install -r requirements.txt
       - name: Build
         run: |
-          if { [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "7 * * * *" ]; } || [ "${{ inputs.mode }}" = "bots" ]; then
-            python build.py bots
-          else
-            python build.py
+          mode="${{ inputs.mode }}"
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then mode=full; fi
+          if [ "$mode" = "auto" ]; then
+            # full rebuild in the first 8 minutes of each hour, quick refresh otherwise
+            if [ "$(date -u +%-M)" -lt 8 ]; then mode=full; else mode=bots; fi
           fi
+          echo "mode: $mode"
+          if [ "$mode" = "full" ]; then python build.py; else python build.py bots; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -50,3 +65,20 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  next:
+    # Keep the loop going, even if this run failed.
+    needs: [build, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait, then start the next refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # don't start a second loop if a refresh is already queued or running
+          sleep "$LOOP_WAIT_SECONDS"
+          busy=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status,databaseId \
+                 -q "[.[] | select(.databaseId != ${{ github.run_id }}) | select(.status==\"queued\" or .status==\"in_progress\" or .status==\"waiting\" or .status==\"pending\")] | length")
+          if [ "$busy" -gt 0 ]; then echo "another run is active; not chaining"; exit 0; fi
+          gh workflow run pages.yml -R "${{ github.repository }}" -f mode=auto

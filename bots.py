@@ -390,9 +390,28 @@ def bias4h():
     return out
 
 
+QUOTE_SYMS = ["GC=F", "NQ=F", "ES=F", "YM=F", "^VIX", "DX-Y.NYB", "^TNX", "CL=F"]
+
+
+def quotes():
+    """Latest price and change vs the prior session close, for the non-crypto markets."""
+    out = {}
+    for sym in QUOTE_SYMS:
+        try:
+            m = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=1d&interval=5m")["chart"]["result"][0]["meta"]
+            last, prev = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
+            if last:
+                out[sym] = {"last": round(last, 2), "chg": round((last / prev - 1) * 100, 2) if prev else None,
+                            "t": fmt_t(pd.Timestamp(m["regularMarketTime"], unit="s", tz="UTC"))}
+        except Exception:
+            pass
+    return out
+
+
 def all_bots():
     now_utc = dt.datetime.now(dt.timezone.utc)
     res = {"built": fmt_t(now_utc), "bots": {}, "errors": []}
+    res["quotes"] = quotes()
     try:
         res["bias"] = bias4h()
     except Exception as e:
