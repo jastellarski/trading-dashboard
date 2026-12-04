@@ -103,6 +103,15 @@ details{font-size:13px;color:var(--mute);margin-top:8px}summary{cursor:pointer;m
 .bt .nt{font-size:12px;font-weight:600;margin-top:6px}
 @media(max-width:1000px){.bias{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.bias{grid-template-columns:1fr}}
+.alerts{position:sticky;top:0;z-index:20;background:#c40d0a;color:#fff}
+@media(max-width:600px){.alerts{position:static}}
+.alerts .row{display:flex;gap:12px;align-items:flex-start;padding:10px max(4vw,16px);border-bottom:1px solid #ffffff40;max-width:1320px;margin:0 auto}
+.alerts .row.med{background:#8f0a07}.alerts .row.cal{background:#7a5410}
+.alerts .tag{flex:none;font:800 12px/1 Inter;background:#fff;color:#c40d0a;padding:5px 7px;margin-top:2px}
+.alerts .row.cal .tag{color:#7a5410}
+.alerts .tx{flex:1;font-size:15px;line-height:1.4}.alerts a{color:#fff;font-weight:700}.alerts .sm{font-size:13px;opacity:.9}
+.alerts button{all:unset;cursor:pointer;flex:none;font-size:20px;line-height:1;padding:4px 8px;min-width:28px;text-align:center}
+.alerts button:focus-visible{outline:2px solid #fff}
 .groupt{margin-top:26px;font-size:15px;font-weight:600;border-bottom:3px solid var(--ink);padding-bottom:4px}
 footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
 code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
@@ -111,6 +120,7 @@ code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
 </style>
 </head>
 <body>
+<div class="alerts" id="alerts" role="alert" aria-live="assertive" hidden></div>
 <header class="band">
   <span class="tab">Daily brief</span>
   <h1 id="headline">Loading the markets…</h1>
@@ -168,6 +178,7 @@ const fmt = (v, d) => v == null ? "—" : Number(v).toLocaleString("en-US", {min
 const sg = (v, d = 2, suf = "%") => v == null ? "—" : `<span class="num ${v >= 0 ? "up" : "dn"}">${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), d)}${suf}</span>`;
 const px = (a, v) => fmt(v, a.sym === "BTC-USD" ? 0 : 2);
 const pct = (a, b) => (a / b - 1) * 100;
+const syd = iso => new Date(iso).toLocaleString("en-AU", {timeZone: "Australia/Sydney", weekday: "short", hour: "numeric", minute: "2-digit"});
 const safe = u => /^https?:\/\//.test(u || "") ? u : null;
 const ago = iso => { const m = (Date.now() - Date.parse(iso)) / 60000; return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
 
@@ -336,7 +347,36 @@ function drawQuotes(Q) {
   document.querySelectorAll("[data-q]").forEach(e => { const q = Q[e.dataset.q]; if (q) { e.textContent = fmt(q.last, 2); e.title = "As of " + q.t.syd + " Sydney (about 10 min delayed)"; } });
   document.querySelectorAll("[data-qchg]").forEach(e => { const q = Q[e.dataset.qchg]; if (q && q.chg != null) e.innerHTML = sg(q.chg); });
 }
+// ---------- urgent alerts banner ----------
+let dismissed = {}; try { dismissed = JSON.parse(localStorage.getItem("td-dismissed") || "{}"); } catch (e) {}
+let lastJ = null;
+const MK = {BTC: "Bitcoin/crypto", Gold: "Gold", Indices: "Nasdaq/S&P/Dow", Macro: "all your markets"};
+function drawAlerts(J) {
+  if (J) lastJ = J; J = lastJ || {};
+  const rows = [], now = Date.now();
+  for (const m of J.moves || []) rows.push({id: "mv-" + m.sym + "-" + (J.built?.iso || "").slice(0, 15), cls: "", tag: "MOVING",
+    html: `<b>${esc(m.name)} ${m.pct >= 0 ? "up" : "down"} ${fmt(Math.abs(m.pct), 2)}% in 15 minutes</b>, about ${fmt(m.x, 0)}× its normal 15-minute move. Check for news before trading it.`});
+  for (const n of J.breaking || []) { const mins = (now - Date.parse(n.utc)) / 60000; if (mins > 120) continue;
+    rows.push({id: "nw-" + n.title.slice(0, 80), cls: n.level === "high" ? "" : "med", tag: n.level === "high" ? "BREAKING" : "NEWS",
+      html: `${safe(n.link) ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : `<b>${esc(n.title)}</b>`}
+      <div class="sm">${esc(n.src)} · ${esc(ago(n.utc))}${n.outlets > 1 ? ` · ${n.outlets} outlets` : ""} · ${esc(n.cats.join(", "))} · Watch: ${esc([...new Set(n.markets.map(m => MK[m] || m))].join(", "))}</div>`}); }
+  for (const e of (D.calendar || [])) { if (e.impact !== "High") continue; const mins = (Date.parse(e.utc) - now) / 60000;
+    if (mins <= 30 && mins >= -20) rows.push({id: "cal-" + e.utc + e.title, cls: "cal", tag: mins > 0 ? "DATA SOON" : "DATA OUT",
+      html: `<b>US ${esc(e.title)}</b> ${mins > 0 ? `in ${Math.round(mins)} min (${esc(syd(e.utc))} Sydney)` : `released ${Math.round(-mins)} min ago`}. Forecast ${esc(e.forecast || "—")}, previous ${esc(e.previous || "—")}. Expect fast moves in NQ, ES, YM and gold.`}); }
+  const show = rows.filter(r => !dismissed[r.id]);
+  const el = $("alerts");
+  el.hidden = !show.length;
+  el.innerHTML = show.map(r => `<div class="row ${r.cls}"><span class="tag">${r.tag}</span><div class="tx">${r.html}</div><button aria-label="Dismiss" data-id="${esc(r.id)}">×</button></div>`).join("");
+  document.title = (show.length ? "⚠ " : "") + "Daily Trading Dashboard";
+}
+$("alerts").addEventListener("click", e => { const b = e.target.closest("button[data-id]"); if (!b) return;
+  dismissed[b.dataset.id] = Date.now();
+  for (const k in dismissed) if (Date.now() - dismissed[k] > 864e5) delete dismissed[k];
+  try { localStorage.setItem("td-dismissed", JSON.stringify(dismissed)); } catch (er) {} drawAlerts(); });
+setInterval(() => drawAlerts(), 60000);
+
 function drawBots(J) {
+  drawAlerts(J);
   drawQuotes(J.quotes);
   drawBias(J.bias);
   for (const k of ["MNQ", "MGC", "BTC"]) {
@@ -357,7 +397,6 @@ loadBots(); setInterval(loadBots, 60000);
 setInterval(() => { const s = $("botsago"); if (s && botsAt) s.textContent = ago(botsAt); }, 30000);
 
 // ---------- calendar + news ----------
-const syd = iso => new Date(iso).toLocaleString("en-AU", {timeZone: "Australia/Sydney", weekday: "short", hour: "numeric", minute: "2-digit"});
 if (D.calendar == null) $("cal").innerHTML = `<p class="mute">The economic calendar didn't load this hour.</p>`;
 else if (!D.calendar.length) $("cal").innerHTML = `<p class="mute">No high or medium impact US releases in the next 48 hours.</p>`;
 else $("cal").innerHTML = `<table class="cal"><thead><tr><th>Sydney</th><th>Event</th><th class="r">Fcst / prev</th></tr></thead><tbody>${D.calendar.map(e => {

@@ -390,7 +390,8 @@ def bias4h():
     return out
 
 
-QUOTE_SYMS = ["GC=F", "NQ=F", "ES=F", "YM=F", "^VIX", "DX-Y.NYB", "^TNX", "CL=F"]
+QUOTE_SYMS = ["GC=F", "NQ=F", "ES=F", "YM=F", "^VIX", "DX-Y.NYB", "^TNX", "CL=F", "BTC-USD"]
+MOVE_NAMES = {"GC=F": "Gold", "NQ=F": "Nasdaq", "ES=F": "S&P 500", "YM=F": "Dow", "BTC-USD": "Bitcoin"}
 
 
 def quotes():
@@ -398,11 +399,21 @@ def quotes():
     out = {}
     for sym in QUOTE_SYMS:
         try:
-            m = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=1d&interval=5m")["chart"]["result"][0]["meta"]
-            last, prev = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
+            res = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=5d&interval=5m")["chart"]["result"][0]
+            m = res["meta"]
+            last, prev = m.get("regularMarketPrice"), m.get("previousClose")
             if last:
                 out[sym] = {"last": round(last, 2), "chg": round((last / prev - 1) * 100, 2) if prev else None,
                             "t": fmt_t(pd.Timestamp(m["regularMarketTime"], unit="s", tz="UTC"))}
+                # sharp-move check: last 15 minutes vs this market's typical 15-minute move
+                c = pd.Series(res["indicators"]["quote"][0]["close"], index=pd.to_datetime(res["timestamp"], unit="s", utc=True)).dropna()
+                if sym in MOVE_NAMES and len(c) > 60 and (pd.Timestamp.now(tz="UTC") - c.index[-1]) < pd.Timedelta(minutes=30):
+                    r15 = (c / c.shift(3) - 1).dropna() * 100
+                    typ = r15.abs().median()
+                    mv = float(r15.iloc[-1])
+                    out[sym]["move15"] = round(mv, 2)
+                    if typ and abs(mv) >= max(4 * typ, 0.35 if sym != "BTC-USD" else 1.0):
+                        out[sym]["shock"] = {"name": MOVE_NAMES[sym], "pct": round(mv, 2), "x": round(abs(mv) / typ, 1)}
         except Exception:
             pass
     return out
@@ -412,6 +423,12 @@ def all_bots():
     now_utc = dt.datetime.now(dt.timezone.utc)
     res = {"built": fmt_t(now_utc), "bots": {}, "errors": []}
     res["quotes"] = quotes()
+    res["moves"] = [dict(sym=k, **v["shock"]) for k, v in res["quotes"].items() if "shock" in v]
+    try:
+        import news
+        res["breaking"] = news.breaking(log=lambda *a: None)
+    except Exception as e:
+        res["errors"].append(f"breaking: {type(e).__name__}: {e}")
     try:
         res["bias"] = bias4h()
     except Exception as e:

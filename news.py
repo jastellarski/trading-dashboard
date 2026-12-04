@@ -117,9 +117,9 @@ def words(s):
     return set(w for w in re.findall(r"[a-z0-9$%.]+", s.lower()) if len(w) > 3)
 
 
-def collect(hours=30, log=print):
+def collect(hours=30, log=print, feeds=None, yahoo=True):
     items, ok = [], []
-    for name, url in FEEDS:
+    for name, url in (feeds or FEEDS):
         try:
             got = parse_rss(name, fetch(url))
             items += got
@@ -127,7 +127,7 @@ def collect(hours=30, log=print):
         except Exception as e:
             log(f"  news feed failed: {name} ({type(e).__name__})")
         time.sleep(0.3)
-    for q in YAHOO_QUERIES:
+    for q in (YAHOO_QUERIES if yahoo else []):
         try:
             got = yahoo_news(q)
             items += got
@@ -238,3 +238,30 @@ def calendar(log=print):
                     "past": t < now, "flag": flag})
     out.sort(key=lambda x: x["utc"])
     return out
+
+
+# ---------- breaking-news alerts (checked on every refresh, ~4 min) ----------
+FAST_FEEDS = [f for f in FEEDS if f[0] in ("CoinDesk", "Cointelegraph", "CNBC", "CNBC Markets")] + [
+    ("Google News", gnews("Federal Reserve OR CPI OR inflation OR jobs report OR tariffs OR Treasury yields")),
+    ("Google News", gnews("stock market OR Nasdaq OR S&P 500 OR Dow futures")),
+    ("Google News", gnews("bitcoin OR crypto")),
+    ("Google News", gnews("gold price")),
+]
+URGENT = re.compile(r"\b(breaking|urgent|flash|just in|alert|surprise\w*|unexpected\w*|emergency|shock\w*|"
+                    r"plung\w*|plummet\w*|crash\w*|tumbl\w*|sink\w*|slump\w*|soar\w*|surg\w*|spik\w*|jump\w*|"
+                    r"halt\w*|hack\w*|exploit\w*|attack\w*|war\b|invad\w*|missile\w*|default\w*|collapse\w*|"
+                    r"record|biggest|worst|steepest|resign\w*|fired|cuts? rates|hikes? rates|raises? rates|lowers? rates)\b", re.I)
+HEAVY = {"Fed / rates", "Inflation", "Jobs", "Trade / geopolitics", "Crypto stress", "Crypto regulation", "Yields / dollar"}
+
+
+def breaking(log=print, max_age_min=90):
+    """Headlines from the last 90 minutes that look market-moving right now."""
+    ranked, _ = collect(hours=max_age_min / 60, log=log, feeds=FAST_FEEDS, yahoo=False)
+    out = []
+    for n in ranked:
+        heavy = bool(HEAVY & set(n["cats"]))
+        urgent_word = bool(URGENT.search(n["title"]))
+        if heavy and (urgent_word or n["outlets"] >= 3 or n["score"] >= 10):
+            n["level"] = "high" if (urgent_word and (n["outlets"] >= 2 or n["score"] >= 8)) else "medium"
+            out.append(n)
+    return out[:4]
