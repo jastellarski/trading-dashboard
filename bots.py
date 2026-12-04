@@ -342,9 +342,61 @@ def btc_bot():
     return out
 
 
+# ---------- 4-hour bias for the CRT futures ----------
+BIAS_SYMS = [("MNQ", "NQ=F", "Nasdaq"), ("ES", "ES=F", "S&P 500"), ("MYM", "YM=F", "Dow"), ("MGC", "GC=F", "Gold")]
+
+
+def bias4h():
+    """Direction to look for on each future, from CME-aligned 4h candles (18:00 ET start).
+    Vote 1, structure: last closed 4h candle vs the one before (close beyond = continuation,
+    sweep and close back inside = CRT reversal, inside/outside = no vote).
+    Vote 2, trend: price vs 4h EMA 20 and EMA 50 stacked."""
+    out = []
+    origin = pd.Timestamp("2026-01-04 18:00", tz=ET)
+    now = pd.Timestamp.now(tz=ET)
+    for code, sym, name in BIAS_SYMS:
+        try:
+            d = bars(sym, "60d", "60m")
+            x = d.resample("4h", origin=origin).agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+            cur = x.iloc[-1] if x.index[-1] + pd.Timedelta(hours=4) > now else None
+            x = x[x.index + pd.Timedelta(hours=4) <= now]
+            p, c = x.iloc[-2], x.iloc[-1]
+            last = float(d.close.iloc[-1])
+            if c.close > p.high: v1, w1 = 1, f"Last 4h candle closed above the prior 4h high ({p.high:,.2f}): bullish break"
+            elif c.close < p.low: v1, w1 = -1, f"Last 4h candle closed below the prior 4h low ({p.low:,.2f}): bearish break"
+            elif c.high > p.high and c.low >= p.low: v1, w1 = -1, f"Last 4h candle swept the prior 4h high ({p.high:,.2f}) and closed back inside: bearish CRT"
+            elif c.low < p.low and c.high <= p.high: v1, w1 = 1, f"Last 4h candle swept the prior 4h low ({p.low:,.2f}) and closed back inside: bullish CRT"
+            else: v1, w1 = 0, "Last 4h candle stayed inside the prior one (or took both sides): no signal"
+            e20 = x.close.ewm(span=20, adjust=False).mean().iloc[-1]
+            e50 = x.close.ewm(span=50, adjust=False).mean().iloc[-1]
+            if last > e20 > e50: v2, w2 = 1, f"4h trend up: price above EMA 20 ({e20:,.2f}) above EMA 50 ({e50:,.2f})"
+            elif last < e20 < e50: v2, w2 = -1, f"4h trend down: price below EMA 20 ({e20:,.2f}) below EMA 50 ({e50:,.2f})"
+            else: v2, w2 = 0, f"4h trend unclear: EMA 20 {e20:,.2f}, EMA 50 {e50:,.2f}"
+            if v1 and v1 == v2: side, conf = v1, "High"
+            elif v1 and not v2: side, conf = v1, "Medium"
+            elif v2 and not v1: side, conf = v2, "Medium"
+            elif v1 and v2: side, conf = v1, "Low"  # fresh 4h signal against the trend
+            else: side, conf = 0, ""
+            note = ""
+            if conf == "Low":
+                note = "The latest 4h candle points against the 4h trend: take only your best setups."
+            out.append({"code": code, "name": name, "side": {1: "LONGS", -1: "SHORTS", 0: "NO BIAS"}[side],
+                        "dir": side, "conf": conf, "why": [w1, w2], "note": note, "last": round(last, 2),
+                        "prevHi": round(p.high, 2), "prevLo": round(p.low, 2), "hi": round(c.high, 2), "lo": round(c.low, 2),
+                        "candle": fmt_t(x.index[-1]), "candleEnd": fmt_t(x.index[-1] + pd.Timedelta(hours=4)),
+                        "nextUpdate": fmt_t((cur.name if cur is not None else x.index[-1] + pd.Timedelta(hours=4)) + pd.Timedelta(hours=4))})
+        except Exception as e:
+            out.append({"code": code, "name": name, "side": None, "error": f"{type(e).__name__}"})
+    return out
+
+
 def all_bots():
     now_utc = dt.datetime.now(dt.timezone.utc)
     res = {"built": fmt_t(now_utc), "bots": {}, "errors": []}
+    try:
+        res["bias"] = bias4h()
+    except Exception as e:
+        res["errors"].append(f"bias: {type(e).__name__}: {e}")
     for k in ("MNQ", "MGC"):
         try:
             res["bots"][k] = orb_bot(k)

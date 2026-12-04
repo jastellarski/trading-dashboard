@@ -92,6 +92,17 @@ td.r,th.r{text-align:right}th{font-size:13px;color:var(--mute);font-weight:500}
 .ev time{color:var(--mute);white-space:nowrap}
 .warn{font-size:13px;background:light-dark(#fdeceb,#3a1d1b);padding:8px 10px;margin:8px 0}
 details{font-size:13px;color:var(--mute);margin-top:8px}summary{cursor:pointer;min-height:24px}
+.bias{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:14px}
+.bt{padding:16px 16px 14px;background:var(--panel);border-top:6px solid var(--mute)}
+.bt.L{border-top-color:var(--up);background:light-dark(#e6f4ec,#13281e)}.bt.S{border-top-color:var(--red);background:light-dark(#fdeceb,#2e1715)}
+.bt .c{font:700 22px/1 "Source Serif 4",serif}.bt .nm{font-size:13px;color:var(--mute)}
+.bt .call{font:800 clamp(30px,3.4vw,42px)/1 Inter,sans-serif;letter-spacing:-.01em;margin:12px 0 6px}
+.bt.L .call{color:var(--up)}.bt.S .call{color:var(--red)}
+.bt .cf{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;background:var(--bg);margin-bottom:8px}
+.bt ul{margin:6px 0 0;padding-left:16px;font-size:13px}.bt li{margin-bottom:3px}
+.bt .nt{font-size:12px;font-weight:600;margin-top:6px}
+@media(max-width:1000px){.bias{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.bias{grid-template-columns:1fr}}
 .groupt{margin-top:26px;font-size:15px;font-weight:600;border-bottom:3px solid var(--ink);padding-bottom:4px}
 footer{font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
 code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
@@ -106,6 +117,12 @@ code{overflow-wrap:anywhere;background:var(--panel);padding:1px 5px}
   <p class="sub" id="dek"></p>
   <div class="ticker" id="ticker"></div>
 </header>
+
+<section class="band" id="bias" style="padding-top:8px">
+  <h2>4H bias: which side to look for</h2>
+  <p class="sub" style="margin-top:0" id="biassub">Loading…</p>
+  <div class="bias" id="biasgrid"></div>
+</section>
 
 <section class="band" id="markets" style="padding-top:0">
   <div class="tabs" role="tablist" id="tabs"></div>
@@ -299,8 +316,23 @@ function btcCard(b) {
   ${b.recent.map(t => `<tr><td>${esc(t.in.syd)}</td><td class="r num">${fmt(t.entry, 0)} → ${fmt(t.exit, 0)}</td><td class="r">${R(t.R)}</td></tr>`).join("")}</tbody></table>
   <details><summary>Rules</summary><ul>${b.rules.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`];
 }
+function drawBias(B) {
+  if (!B || !B.length) return;
+  const ok = B.find(b => b.candle);
+  $("biasgrid").innerHTML = B.map(b => {
+    if (!b.side) return `<div class="bt"><div class="c">${esc(b.code)}</div><div class="nm">${esc(b.name)}</div><div class="call" style="font-size:20px">Didn't load</div></div>`;
+    const k = b.dir > 0 ? "L" : b.dir < 0 ? "S" : "";
+    return `<div class="bt ${k}" id="bias-${esc(b.code)}"><div class="c">${esc(b.code)} <span class="nm">${esc(b.name)}</span></div>
+      <div class="call">${b.dir > 0 ? "▲ " : b.dir < 0 ? "▼ " : ""}${esc(b.side)}</div>
+      ${b.conf ? `<span class="cf">${esc(b.conf)} confidence</span>` : `<span class="cf">Stand aside</span>`}
+      <ul>${b.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
+      ${b.note ? `<div class="nt">${esc(b.note)}</div>` : ""}
+      <div class="meta" style="margin-top:6px"><span>Prior 4h ${fmt(b.prevLo, 2)}–${fmt(b.prevHi, 2)}</span><span>Last ${fmt(b.last, 2)}</span></div></div>`; }).join("");
+  if (ok) $("biassub").innerHTML = `From the last closed 4-hour candle (${esc(ok.candle.syd)}–${esc(ok.candleEnd.syd.replace(/^\w+ /, ""))} Sydney) and the 4h EMA 20/50 trend. <b>High</b>: candle and trend agree. <b>Medium</b>: one of them, the other neutral. <b>Low</b>: the latest candle points against the trend. Next 4h close ${esc(ok.nextUpdate.syd)} Sydney.`;
+}
 let botsAt = null;
 function drawBots(J) {
+  drawBias(J.bias);
   for (const k of ["MNQ", "MGC", "BTC"]) {
     const el = $("bot-" + k), b = J.bots[k];
     if (!b) { el.className = "bot"; el.innerHTML = `<h3>${k}</h3><p class="mute">Not loaded this update.</p>`; continue; }
